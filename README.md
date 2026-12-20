@@ -28,7 +28,20 @@ loi de panoramique, sélection des couches, humanisation, swing, lead/lag, group
 d'étouffement, stop notes) ; il est sans verrou dans le fil audio et précis à l'échantillon.
 
 Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
-Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur.md) (démarrer en 10 minutes).
+Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur.md) (démarrer en 10 minutes,
+aussi en [PDF](docs/didacticiel-developpeur.pdf)). Historique du projet et des décisions :
+[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md).
+
+## Télécharger
+
+Les versions prêtes à installer (APK Android, archives portables Linux et Windows, guide, démo)
+sont dans les [releases](../../releases), de la 0.2.0 à la dernière version.
+
+| Téléphone | Pads de la DR-101 | PC |
+|---|---|---|
+| ![Éditeur de pattern sur téléphone](docs/captures/telephone-pattern.png) | ![Réglage des pads de la DR-101](docs/captures/telephone-pads-dr101.png) | ![Chanson et pattern sur PC](docs/captures/pc-chanson-pattern.png) |
+
+Autres captures : [docs/captures/](docs/captures/).
 
 ## Architecture
 

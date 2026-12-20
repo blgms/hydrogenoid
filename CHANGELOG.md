@@ -41,7 +41,9 @@ d'Hydrogen s'installent en un geste et chaque session est journalisée.
   logcat (Android) ou la console (PC, `HYDROGENOID_LOG=console`). Signale au lancement une session
   précédente terminée brutalement.
 - Une erreur imprévue dans une tâche de fond est consignée et affichée au lieu de fermer l'appli.
-- Didacticiel pour les développeurs (`docs/didacticiel-developpeur.md`).
+- Didacticiel pour les développeurs (`docs/didacticiel-developpeur.md`, aussi en PDF), historique du
+  projet (`docs/historique.md`), captures d'écran (`docs/captures/`) ; releases GitHub de chaque
+  version avec ses binaires.
 
 ### Modifié
 

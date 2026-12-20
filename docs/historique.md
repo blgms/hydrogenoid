@@ -1,0 +1,411 @@
+# Historique du projet
+
+Journal chronologique des demandes, décisions et actions (le plus récent en bas).
+Les changements du logiciel lui-même sont dans [CHANGELOG.md](CHANGELOG.md) ;
+les livrables prêts à l'emploi sont dans le dossier [Partage/](Partage/).
+
+---
+
+## 2026-12-20 — Session 1 : cadrage
+
+### Demande initiale
+
+> J'aimerais bien une app android qui fonctionnerait sur le modèle du logiciel Hydrogen
+> dispo sur Linux/Windows, import de fichiers .h2drumkit, séquenceur de patterns et
+> assemblage de songs, prise en compte des vélocités, fonctionnalités d'import/export de
+> fichiers .h2song et de fichiers midi, mixeur, compresseur et réverb individuels pour
+> chaque piste, interface similaire au logiciel d'origine mais avec des adaptations pour
+> le tactile sur smartphone. j'ai le apk avec un moteur pour l'import de fichiers, la
+> lecture de sons avec vélocités et le mixer, et je réflechis pour commencer à travailler
+> sur le séquenceur. Je veux faire un nouveau logiciel qui tourne comme hydrogen avec ses
+> différentes fonctionnalités à jour, mais aussi avoir un apk pour Android, et sinon j'ai
+> une boîte à rythme swissonic DR101, le but c'est de sortir une piste de batterie en
+> stéréo sur mon enregistreur multipiste. […] les repos sont :
+> https://github.com/blgms/hydrogenoid et https://github.com/hydrogen-music/hydrogen,
+> enregistre tout l'historique et le changelog dans deux fichiers distincts et fais moi
+> les livrables au propre dans un dossier "Partage"
+
+### Exploration de l'existant
+
+**Dépôt `blgms/hydrogenoid`** (7 commits, tous du 20/12/2026, faits avec l'agent Mistral Vibe) :
+
+| Version | Commit | Contenu |
+|---|---|---|
+| 0.1.0 | `73419c4` | Lot 0 : socle (licence GPLv2+, cadrage, Gradle, CI GitHub Actions) |
+| 0.2.0 | `5a39274` | Lot 1 : moteur Oboe C++, lecture des kits Hydrogen, pads vélocité, mixer |
+| 0.2.0 | `25cf484` | CI : installation explicite du SDK, APK publié en artefact |
+| 0.2.1 | `9eb4c01` | Import de kits : URI tolérantes (Waydroid), import d'archive `.zip` |
+| 0.2.2 | `aeb1e26` | Import `.h2drumkit` (tar.gz pax/GNU), détection par contenu |
+| 0.2.3 | `0b39eb9` | Correctif crash du mixer (valeurs alignées sur la grille des sliders) |
+| 0.2.3 | `ff55671` | Fusion de la PR #1 dans `main` |
+
+Architecture : Kotlin (une activité, vues XML) + moteur natif C++/Oboe via JNI, ~1 560 lignes.
+Limites connues : WAV uniquement (pas de FLAC), réglages du mixer non sauvegardés, pas de séquenceur.
+
+Points techniques relevés dans le moteur, à corriger avant d'y brancher un séquenceur :
+
+- un mutex est pris dans le callback audio temps réel (risque de craquements) ;
+- les samples stéréo sont convertis en mono ;
+- les notes sont déclenchées depuis le thread de l'interface, sans précision à l'échantillon ;
+- les voix sont volées sans fondu (clics possibles) ;
+- recharger un kit pendant qu'une voix joue peut faire lire de la mémoire libérée (crash possible) ;
+- le panoramique des kits au format Hydrogen 1.2 (`<pan>`) n'est pas lu, seul l'ancien `pan_L`/`pan_R` l'est.
+
+**Hydrogen** : dernière version stable 1.2.7 ; la branche `master` est en 2.0.0-pre-alpha
+(patterns indépendants du kit via des « types d'instruments », moteur headless, plugins
+LV2/CLAP/VST3). Environ 101 000 lignes de C++/Qt pour le cœur et 98 000 pour l'interface.
+Le dépôt contient des kits (GMRockKit, TR808EmulationKit) et des morceaux de démo
+utilisables pour les tests de compatibilité.
+
+**Swissonic DR-101** (d'après la fiche Thomann et le manuel) :
+
+- sortie ligne jack 6,35 mm **stéréo** asymétrique, sortie casque 3,5 mm ;
+- USB-C : **MIDI OUT + audio OUT** vers un ordinateur ; **pas de MIDI IN**, pas de prise DIN ;
+- 16 pads sensibles à la vélocité, canal MIDI des pads réglable, note de chaque pad
+  personnalisable (« User Map ») ;
+- synchronisation par horloge MIDI non documentée ; pas d'import de samples.
+
+Conséquence : l'application ne peut pas piloter la DR-101, mais la DR-101 peut servir de
+contrôleur à pads pour l'application (USB-C, en OTG sur un téléphone).
+
+**Poste de travail** : Bazzite 45 (Fedora Kinoite, système immuable), 16 cœurs, 62 Go de
+RAM, 74 Go libres. Disponibles : git, python3, podman, distrobox, brew. Absents : JDK,
+SDK/NDK Android, CMake, compilateur C++. Waydroid est installé mais pas initialisé ;
+Hydrogen n'est pas installé.
+
+### Questions posées avant de commencer
+
+1. Base technique du nouveau logiciel (PC + Android).
+2. Rôle de la DR-101 (contrôleur à pads, synchro, aucun).
+3. Méthode de sortie de la piste stéréo vers l'enregistreur multipiste (export WAV,
+   sortie directe, les deux) et modèle de l'enregistreur.
+4. Installation des outils de compilation et façon de travailler avec Git/GitHub.
+
+### Réponses et décisions (2026-12-20)
+
+| Sujet | Décision |
+|---|---|
+| Base technique | **Étendre hydrogenoid** : Kotlin Multiplatform + Compose (une interface pour Android et PC), moteur audio C++ commun (Oboe sur Android, miniaudio sur PC). On garde l'import de kits, les vélocités et le mixer existants, et on corrige les défauts temps réel du moteur. |
+| Rôle de la DR-101 | **Contrôleur à pads** (jouer/enregistrer avec ses 16 pads via USB-C) **et synchro tempo** (suivre son horloge MIDI si elle en émet une — à tester). |
+| Sortie vers l'enregistreur | **Les deux** : export WAV stéréo hors temps réel pour les prises définitives, et sortie audio directe pour répéter et jouer en live. Modèle de l'enregistreur non précisé : formats 44,1/48 kHz et 16/24 bits proposés au choix. |
+| Façon de travailler | **Installation locale** de JDK 17 et du SDK/NDK Android dans le dossier personnel (système non modifié), clone de hydrogenoid dans le dossier de travail, commits locaux ; l'envoi vers GitHub (push) se fait de ton côté. |
+
+Choix par défaut retenus sans question (modifiables) :
+
+- licence **GPLv2+** conservée, compatible avec Hydrogen : on peut s'inspirer de sa logique
+  (formats, swing, humanisation) en citant la source ;
+- compatibilité visée : **lire** les fichiers Hydrogen 0.9.x à 2.0, **écrire** des `.h2song`
+  lisibles par Hydrogen 1.2.x (version stable) ;
+- les réglages propres à Hydrogenoid (compresseur, réverb par piste) sont rangés dans des
+  balises supplémentaires que Hydrogen ignore.
+
+### Mise en place de l'atelier (2026-12-20)
+
+- Installé dans le dossier personnel : JDK Temurin 21 (`~/.jdks`, au lieu du 17 annoncé :
+  version LTS plus récente, compatible), SDK Android (`~/Android/Sdk` : plateformes 36/37.0/37.2,
+  build-tools 36.1, NDK r29, CMake 3.31.6). Google a remplacé `sdkmanager` par l'« Android CLI » :
+  utilisé avec `--no-metrics` (pas de télémétrie).
+- Conteneur distrobox `h2dev` (Ubuntu 24.04) pour les compilateurs C++ : gcc 13, MinGW-w64
+  (DLL Windows), CMake, Ninja. Les compilations Gradle tournent dans ce conteneur.
+- Versions retenues : Gradle 9.8.1, AGP 9.4.1, Kotlin 2.5.0, Compose Multiplatform 1.13.0
+  (Kotlin 2.5.0 ne supporte pas encore AGP 9.5). Les bibliothèques AndroidX récentes imposent
+  `compileSdk` 37.2 (cible `targetSdk` 36).
+- Dépôt cloné dans `hydrogenoid/`, branche `refonte-multiplateforme`. Identité git locale :
+  `blgms <89410519+blgms@users.noreply.github.com>` (celle déjà présente dans l'historique public
+  du dépôt), commits co-signés Claude.
+
+### Étape 1 — socle multiplateforme et moteur audio (commit `28cf6b6`)
+
+- Architecture : modules `core` (Kotlin commun Android + PC, avec accès au JDK), `ui` (Compose
+  commun), `androidApp`, `desktopApp`, et `engine/` (C++ partagé).
+- Moteur C++ réécrit : fidèle au sampler d'Hydrogen 1.2.7 (enveloppe ADSR, filtre résonant,
+  loi de panoramique, sélection des couches, humanisation, swing, lead/lag, probabilité, groupes
+  d'étouffement, stop notes, timeline de tempo), sans verrou dans le thread audio ; compresseur et
+  réverb par piste ; export WAV avec pistes séparées ; entrée MIDI et synchro d'horloge.
+- Bibliothèques intégrées : miniaudio 0.11.26, dr_wav 0.14.7, dr_flac 0.13.5, stb_vorbis 1.25.
+- Écart volontaire avec Hydrogen : le swing n'est pas plafonné à 2000 trames (Hydrogen le
+  sature aux tempos lents) ; le reste du timing est identique.
+- Tests du moteur : 38 vérifications, toutes au vert (timing à l'échantillon près, swing,
+  lead/lag, timeline, couches, groupes d'étouffement, compresseur, réverb, WAV, FLAC, export).
+
+### Précision reçue en cours de route (2026-12-20)
+
+- Téléphone : **Xiaomi Redmi Note 10 5G**, Android 13 (de mémoire) — SoC MediaTek Dimensity 700
+  (arm64-v8a), prise casque 3,5 mm (sortie directe vers l'enregistreur possible), USB-C avec OTG
+  (pour brancher la DR-101 en MIDI).
+- Conséquences prises en compte : sortie audio AAudio via Oboe, APK arm64 inclus, sélecteurs de
+  fichiers Android (pas de permission de stockage nécessaire sur Android 13), écran maintenu allumé
+  pendant la lecture (MIUI coupe agressivement les applications en arrière-plan).
+
+### Étape 2 — cœur Kotlin : modèle, formats, contrôleur (commit `f3c7cf7`)
+
+- Lecteur/écrivain XML maison, modèle immuable calqué sur Hydrogen 1.2.
+- `.h2song`, `drumkit.xml`, `.h2pattern` : lecture 0.9.3 → 2.0, écriture 1.2.7. Vérifié sur
+  18 chansons de test d'Hydrogen (toutes les versions) : lecture complète et aller-retour sans
+  perte. Deux écarts trouvés par les tests puis corrigés : arrondi du panoramique converti,
+  champ `type` (Hydrogen 2.0) non réécrit.
+- Le schéma XSD des kits Hydrogen interdit `pan` et `pan_L/pan_R` ensemble : on écrit
+  `pan_L/pan_R` comme Hydrogen 1.2.7 (conversion sans perte).
+- MIDI : export (192 TPQN, canal 10, comme Hydrogen), import par mesures ; archives
+  `.h2drumkit` (y compris un nom de kit en Unicode) en lecture et en création.
+- Contrôleur commun Android/PC : annuler/rétablir, synchro du moteur, enregistrement live,
+  MIDI learn, sauvegarde automatique, imports/exports.
+- Intégration des kits GMRockKit (11 Mo) et TR808EmulationKit (GPL, repris d'Hydrogen) et
+  d'une sélection de fichiers de test d'Hydrogen (2,5 Mo, GPL).
+- 13 tests de formats au vert.
+
+### Étape 3 — interface et version PC (commit `cac8ddb`)
+
+- Interface Compose commune : éditeur de pattern (grille + règle des propriétés), éditeur de
+  chanson, pads 4×4, mixeur avec effets par piste, écran kits/instruments, dialogues (export
+  audio, MIDI et synchro, propriétés, ouverture).
+- Couleurs du thème par défaut d'Hydrogen 1.2 ; disposition « chanson au-dessus du pattern »
+  sur grand écran ; barre de transport sur deux lignes sur téléphone.
+- Vérification visuelle par rendu hors écran (téléphone 393×873 dp en portrait et paysage, PC
+  1280×820) : corrections faites — notes du premier temps coupées, règle trop haute en
+  paysage, tranche maître et interrupteurs peu contrastés, libellés tronqués.
+- Test d'intégration Kotlin → JNI → C++ : la démo « GM kit demo #1 » d'Hydrogen est rendue
+  hors temps réel à la bonne durée (± 1 trame), en < 0,25 s pour 23 s de musique.
+
+### Étape 4 — Android, paquets PC, ligne de commande (commit `a8b6254`)
+
+- Android : sélecteurs de documents (aucune permission), MIDI USB via MidiManager avec analyse
+  du flux (statut courant, temps réel), kits et démo copiés au premier lancement, écran allumé
+  en lecture, icône, APK release signé par une clé de projet (rangée dans `signature/`, hors
+  dépôt et hors Partage).
+- Ancien module `app/` supprimé (code d'archives repris dans `core`).
+- Paquets PC : archive portable Linux (JRE inclus, `installer.sh`) et ZIP portable Windows
+  (JRE Temurin pour Windows + DLL compilée par MinGW). Autotest OK sur Bazzite et sous Wine
+  (le premier essai sous Wine a planté dans Wine lui-même, à l'énumération réseau de
+  `File.createTempFile` ; contourné dans l'autotest).
+- Ligne de commande : `--selftest`, `--render`, `--to-midi`.
+- Tests : contrôleur (édition, annulation, export WAV exact, MIDI aller-retour), ouverture
+  réelle de la sortie audio du PC (PulseAudio, casque PRO X 2, 48 kHz), synchro d'horloge MIDI
+  simulée à 120 BPM et notes MIDI (moteur : 46 vérifications).
+
+### Étape 5 — documentation, démo, CI (commits `5b6251d`, `ea419f2`)
+
+- Guide d'utilisation en français (`docs/guide-utilisateur.md`), README, cadrage mis à jour.
+- Chanson « Démo Hydrogenoid » (GMRockKit, 13 mesures, crash empilé, compresseur sur la grosse
+  caisse, réverb sur la caisse claire) ; rendu : 28 s, crête −1,4 dBFS.
+- CI GitHub réécrite (APK + tests du cœur ; tests du moteur + paquets PC) — non exécutée ici.
+- CHANGELOG 0.3.0.
+
+### Bilan de la session 1
+
+- Branche `refonte-multiplateforme` : 6 commits au-dessus de `main`, à pousser de ton côté
+  (`git push -u origin refonte-multiplateforme`).
+- Tests au vert : 13 (formats) + 10 (intégration PC) + 46 vérifications du moteur C++.
+- Livrables dans `Partage/` : APK, archive Linux, ZIP Windows, guide, démo (.h2song + .wav),
+  captures d'écran, sommes de contrôle.
+- Non testé faute d'appareil : l'APK sur un vrai téléphone (pas d'émulateur possible sans
+  KVM ; Waydroid non initialisé), la DR-101 réelle (MIDI USB et horloge), Windows natif.
+- Questions en suspens : modèle de l'enregistreur multipiste ; la DR-101 émet-elle une
+  horloge MIDI ?
+
+---
+
+## 2026-12-20 — Session 2 : DR-101 contrôleur, DP-008EX, journal, kits en ligne (0.4.0)
+
+### Réponses reçues aux questions en suspens
+
+> - Tascam DP-008ex mais en vrai on s'en fout parce que ça enregistre un signal analogique via des
+>   combo xlr/jack, donc pas d'export spécifique autre que wav s'il y a lieu (mais si tu veux te
+>   faire chier donne le choix de la fréquence d'échantillonnage, max 48KHz, défaut 44.1KHz, et 16bits)
+> - je crois pas que la DR101 envoie d'horloge midi, en vrai j'ai pas du tout réfléchi à l'utiliser
+>   comme contrôleur de l'application, tu peux le faire ?
+
+### Demandes ajoutées en cours de session
+
+> enfin, fais une petite documentation en quelques lignes pour transmettre un petit didacticiel au
+> développeur que je veux aider et ajoute un système de logging de l'app pour que l'on puisse
+> review et debug les sessions par la suite
+
+> et ajoute la possibilité de charger directement depuis internet les kits dont les liens sont
+> publiés sur le site web du logiciel hydrogen-music
+
+### Recherches
+
+**TASCAM DP-008EX** (manuel, pages 42-44, 75-80, 87) :
+
+- import de piste : WAV **44,1 kHz / 16 bits** mono ou stéréo seulement (les autres fréquences ne
+  sont même pas listées), nom de **8 caractères au plus** (lettres et chiffres), fichier copié dans
+  le dossier **WAVE** de la partition FAT de la carte SD (USB 2.0 « mass storage », en mode MULTI
+  TRACK), pistes de destination vides (une paire pour un fichier stéréo) ;
+- entrées A et B : XLR symétrique (−8 dBu) ou jack 6,35 mm asymétrique (−10 dBV, max +6 dBV) ;
+  deux pistes enregistrées à la fois au plus, une entrée par piste.
+
+**Swissonic DR-101** (manuel Thomann, pages 9-34) : seuls les pads sont décrits en MIDI (MIDI Out
+Map « Type-1 » à « Type-6 », Type-1 par défaut, ou « User Map » note par note, MIDI Out CH 0-16) ;
+**aucune mention d'horloge, de Start/Stop, de CC, de changement de programme ni d'entrée MIDI** ;
+alimentation par l'USB-C (5 V, 1 A) ou 4 piles AA. Table des notes du Type-1 non publiée.
+
+**Kits en ligne d'Hydrogen** :
+
+- Hydrogen 2.0 lit `http://hydrogen-music.org/feeds/index.json` (52 kits avec adresse, taille,
+  empreinte SHA-256, licence, nombre d'instruments ; plus un dépôt GitHub de patterns et de
+  chansons, non demandé ici), Hydrogen 0.9 à 1.2 l'ancien `feeds/drumkit_list.php` (XML) ;
+- kits hébergés sur SourceForge (39, HTTPS avec redirections vers un miroir), hydro.smoors.de (12)
+  et orangetreesamples.com (1) ; **hydrogen-music.org et hydro.smoors.de n'ont pas de certificat
+  HTTPS valide** (Hydrogen les lit en HTTP) ;
+- l'index contient un échappement JSON invalide (`\&`), une adresse avec espace et un nom mal
+  encodé (« MaurÃ­cio ») : le lecteur les tolère ;
+- vérifié : l'empreinte publiée pour Boss DR-110 correspond au fichier téléchargé.
+
+### Décisions (choix par défaut, modifiables)
+
+| Sujet | Décision |
+|---|---|
+| Export | 44,1 kHz (défaut) ou 48 kHz, 16 bits seulement dans l'interface ; nom proposé de 8 caractères ; pistes séparées `01KICK.WAV` + `PISTES.TXT` ; anciens réglages 48 kHz / 24 bits remplacés une fois. La ligne de commande garde 24/32 bits en option. |
+| DR-101 | Connexion automatique au branchement (par nom, désactivable) ; **apprentissage des 16 pads** dans l'ordre de l'écran Pads, quelle que soit la carte de notes de la DR-101 ; sinon règle d'Hydrogen (note de l'instrument) ; **actions de pad** pour piloter l'appli ; **moniteur MIDI** avec détection d'horloge pour vérifier sur l'appareil. |
+| Journal | Un fichier par lancement (15 gardés, 2 Mo max chacun), écriture immédiate (survit aux plantages), marqueur de fin de session, capture des exceptions, journal natif du moteur et compteurs du fil audio, écran et export ; rien n'est envoyé automatiquement. |
+| Kits en ligne | Index JSON d'Hydrogen 2.0, repli sur l'XML ; HTTPS dès que l'hôte le permet ; HTTP non chiffré autorisé sur Android seulement pour hydrogen-music.org et smoors.de ; taille et SHA-256 vérifiés avant installation ; confirmation au-delà de 50 Mo. |
+| Didacticiel | Une page (`docs/didacticiel-developpeur.md`) : architecture, compilation, tests, débogage avec le journal, où modifier quoi. |
+
+### Réalisation (commit `33dd62b`)
+
+- **Moteur C++** (version 4) : file de messages pour le journal (`log.h`, logcat sur Android),
+  compteurs du fil audio (voix volées, files pleines, crête CPU), décrochages (xruns) d'Oboe,
+  description complète du flux audio à l'ouverture, réouvertures, échantillons illisibles, bilan
+  mémoire des kits, début/fin/erreurs d'export ; chaînes UTF-8 converties sans risque vers Java ;
+  pistes séparées aux noms courts.
+- **Cœur Kotlin** : `Log` + `SessionLog`, `MidiControl.kt` (routage des notes, pads appris,
+  actions, moniteur), `OnlineKits.kt` + `HttpOnlineKits.kt`, lecteur JSON tolérant ; contrôleur :
+  connexion à chaud, apprentissage, actions, journalisation des événements, kits en ligne.
+- **Android** : permission Internet, règle réseau, détails USB des périphériques MIDI dans le
+  journal (identifiants, ports), cycle de vie (arrière-plan, mémoire) ; **PC** : identifiants
+  MIDI stables, détection des branchements par sondage (2 s), journal dans `~/.local/share/hydrogenoid/logs`.
+- **Interface** : « MIDI et DR-101 » (moniteur), « Pads de la DR-101 » (grille 4×4, apprentissage,
+  actions), écran Pads (numéros, clignotement des frappes reçues, actions, bouton DR-101),
+  « Kits en ligne », « Journal de session », export simplifié avec conseils pour le DP-008EX.
+- Relecture : un défaut trouvé et corrigé avant livraison (un pad pouvait rester allumé si une
+  autre frappe arrivait dans les 150 ms).
+
+### Vérifications
+
+- Tests : moteur 53 vérifications, cœur 21 tests (dont index réel d'Hydrogen, routage, journal),
+  PC 13 tests (dont **DR-101 simulée** : branchement, apprentissage, page 17–18, action, rebranchement ;
+  **serveur HTTP local** : redirection, empreinte, installation, empreinte fausse refusée).
+- Réseau réel depuis ce PC : liste des 52 kits lue ; **Boss DR-110** (SourceForge, HTTPS +
+  redirections) et **Denon CRB-90** (hydro.smoors.de, HTTP, nom avec espace) téléchargés, vérifiés
+  et installés.
+- Autotest de l'archive Linux et de la version Windows sous Wine : OK (moteur version 4, rendu).
+- APK 0.4.0 signé avec la même clé que la 0.3.0 (empreinte 94:72:ED:4C…) : mise à jour en place.
+- Captures d'écran téléphone et PC contrôlées (grille des pads corrigée, journal compacté).
+
+### Livrables (dossier Partage, 0.3.0 remplacée)
+
+APK + ZIP, archive Linux, ZIP Windows, guide (md + html), **didacticiel développeur** (md + html),
+démo `DEMOHYDR.WAV` (44,1 kHz / 16 bits, prête pour le DP-008EX), 17 captures, CHANGELOG,
+LISEZMOI, SHA256SUMS.
+
+### Bilan de la session 2
+
+- Branche `refonte-multiplateforme` : 7 commits au-dessus de `main`, non poussés.
+- Non testé faute de matériel : téléphone réel, DR-101 réelle (notes du Type-1, alimentation en
+  OTG, horloge), import réel sur le DP-008EX, Windows natif.
+- Point à confirmer : les commits sont signés « blgms » (identité reprise de l'historique du dépôt) ;
+  si blgms est le développeur aidé et non l'utilisateur, il faudra changer l'auteur avant de pousser.
+
+---
+
+## 2026-12-21 — Identité des commits
+
+> tlg pour moi … mets totorock-91 comme auteur
+
+L'utilisateur n'est pas `blgms` (le développeur qu'il aide). Les 7 commits de la branche
+`refonte-multiplateforme` ont été réattribués à **`totorock-91`**, avec l'adresse « noreply » de
+GitHub choisie par l'utilisateur (`190644484+totorock-91@users.noreply.github.com`, numéro de
+compte lu sur l'API publique de GitHub). Contenu et dates inchangés, `main` intact ; l'identité
+locale du dépôt est réglée sur `totorock-91` pour les prochains commits.
+
+| Ancien | Nouveau | Commit |
+|---|---|---|
+| `28cf6b6` | `412424e` | Socle multiplateforme et nouveau moteur audio C++ |
+| `f3c7cf7` | `5bcac3f` | Cœur Kotlin : modèle, formats, contrôleur |
+| `cac8ddb` | `fa7f199` | Interface Compose commune et application PC |
+| `a8b6254` | `34c3541` | Application Android, paquets PC, ligne de commande |
+| `5b6251d` | `052ffb3` | Documentation, démo, CI |
+| `ea419f2` | `204052c` | Changelog 0.3.0 |
+| `33dd62b` | `4ce3fc5` | 0.4.0 : DR-101 contrôleur, DP-008EX, kits en ligne, journal |
+
+Les identifiants cités plus haut dans ce journal sont les anciens.
+
+### Didacticiel en PDF (2026-12-21)
+
+> et fais la doc didacticiel en pdf
+
+`Partage/Didacticiel-developpeur.pdf` (A4, 2 pages) produit depuis la même source
+`docs/didacticiel-developpeur.md` (ReportLab, polices Noto avec repli symboles pour « ☰ ») : tableaux,
+blocs de commandes recoupés proprement (commentaire au-dessus, suite de ligne après `&&`),
+métadonnées et pied de page. Rendu vérifié page par page ; LISEZMOI et SHA256SUMS mis à jour.
+
+---
+
+## 2026-12-21 — Revue finale avant publication
+
+> fais une dernière revue de tout le projet pour t'assurer que tout est à jour et que tout
+> fonctionne, puis on va se connecter à git avec mon compte pour fork et commit tout ce qui a été
+> fait pour aider au projet de blgms
+
+Vérifications :
+
+- dépôt propre, aucune donnée personnelle, chemin local ni secret dans les fichiers suivis (la clé de
+  signature et `keystore.properties` restent hors dépôt) ; seul gros fichier : `miniaudio.h` (4 Mo) ;
+- versions cohérentes : 0.4.0 partout (Android code 7, PC, CHANGELOG), moteur natif version 4 ;
+- **clone propre** de la branche : APK de debug, archive Linux et tous les tests construits et au vert ;
+- relance complète : tests du cœur (21) et du PC (13) réexécutés, moteur 53 vérifications, autotests
+  Linux et Windows (Wine) OK, APK release signé avec la clé du projet.
+
+Corrections (commit `e78577f`, signé `totorock-91`) :
+
+- la compilation des tests du moteur échouait sans `JAVA_HOME` (« jni.h » introuvable) : CMake
+  cherche maintenant aussi le JDK via FindJNI et, sans JDK, construit quand même les tests avec un
+  message clair ;
+- le guide disait « testé pour un Redmi Note 10 5G » alors que l'APK n'y a pas encore tourné :
+  reformulé ; didacticiel et README précisent `JAVA_HOME`.
+
+Partage mis à jour depuis ce commit (binaires reconstruits, guide, didacticiel md/html/pdf,
+CHANGELOG, SHA256SUMS). Branche : 8 commits au-dessus de `main`, prête à être publiée.
+
+### Publication sur GitHub (2026-12-21)
+
+- Outil `gh` 2.108.0 installé avec Homebrew ; connexion faite par l'utilisateur
+  (`gh auth login --web --scopes workflow`, le droit `workflow` est nécessaire car la branche modifie
+  la CI) ; `gh auth setup-git` déclare `gh` comme assistant d'identification de git (configuration globale).
+- Fork créé : **https://github.com/totorock-91/hydrogenoid** (public, branche par défaut seulement),
+  ajouté au dépôt local comme remote `fork` ; `origin` reste `blgms/hydrogenoid`.
+- Branche `refonte-multiplateforme` poussée sur le fork (tête `e78577f`, identique en local) ; GitHub
+  rattache les 8 commits au compte `totorock-91`.
+- La CI « Build » s'est lancée au push : première exécution réelle de la CI écrite en session 1.
+- Pull request vers `blgms/hydrogenoid` : pas encore ouverte, en attente de l'accord de l'utilisateur.
+- CI « Build » du fork : **réussie** du premier coup (APK Android + tests du cœur ; tests du moteur,
+  tests PC et paquets Linux/Windows). Seuls avertissements : versions d'actions GitHub en fin de vie
+  (`actions/checkout@v4`, `actions/setup-java@v4`, `actions/upload-artifact@v4` sur Node.js 20).
+- **Pull request ouverte** avec l'accord de l'utilisateur : https://github.com/blgms/hydrogenoid/pull/3
+  (`totorock-91:refonte-multiplateforme` → `blgms:main`, 8 commits, description en français, sans
+  mention nominative).
+- À signaler : blgms a sa propre PR #2 ouverte (« Lot 2 : séquenceur de patterns », 15 fichiers dans
+  l'ancien module `app/`). Elle recoupe la PR #3, qui remplace `app/` : si la #2 est fusionnée
+  d'abord, la #3 aura des conflits sur `app/`.
+
+---
+
+## 2026-12-21 — Dépôt complet, releases et builds précédents
+
+> oui et assure toi que l'intégralité du projet soit dedans, ainsi que les releases et les
+> précédents builds ainsi que tout le changelog
+
+- Dépôt : ajout de `docs/historique.md` (ce journal), du didacticiel en PDF et de 17 captures
+  d'écran (`docs/captures/`) ; le README renvoie aux releases, à l'historique et aux captures.
+- Builds précédents retrouvés ou refaits :
+  - 0.3.0 : archives Linux et Windows d'origine (empreintes identiques à celles de la session 1) ;
+    APK reconstruit depuis le commit `204052c` (même code, version 0.3.0 code 6, même clé de
+    signature, même taille ; empreinte différente : le fichier d'origine avait été remplacé par la
+    0.4.0 dans le dossier Partage) ;
+  - 0.2.0 à 0.2.3 : APK de debug produits par la CI GitHub de blgms (artefacts conservés), versions
+    0.2.0 à 0.2.3 (codes 2 à 5) vérifiées dans les APK ;
+  - 0.1.0 : pas de build (socle du projet, sans application).
+- Releases publiées sur le fork, de v0.1.0 à v0.4.0, notes tirées du CHANGELOG, binaires joints.
+- Fork : `refonte-multiplateforme` devient la branche par défaut ; commentaire sur la PR #3 pour
+  expliquer son lien avec la PR #2 de blgms.
