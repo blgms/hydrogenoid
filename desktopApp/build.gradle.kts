@@ -1,5 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
+import java.util.zip.ZipInputStream
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -35,7 +37,7 @@ val cmakeLinuxDir = layout.buildDirectory.dir("cmake/linux-x64")
 val cmakeWindowsDir = layout.buildDirectory.dir("cmake/windows-x64")
 val appResourcesDir = layout.buildDirectory.dir("appResources")
 
-val buildEngineLinux by tasks.registering(Exec::class) {
+val buildEngineLinux = tasks.register<Exec>("buildEngineLinux") {
     group = "native"
     description = "Compile libh2engine.so pour Linux x86_64"
     inputs.dir(engineDir.dir("src"))
@@ -49,7 +51,7 @@ val buildEngineLinux by tasks.registering(Exec::class) {
     )
 }
 
-val buildEngineWindows by tasks.registering(Exec::class) {
+val buildEngineWindows = tasks.register<Exec>("buildEngineWindows") {
     group = "native"
     description = "Compile h2engine.dll pour Windows x86_64 (MinGW-w64)"
     inputs.dir(engineDir.dir("src"))
@@ -67,7 +69,7 @@ val buildEngineWindows by tasks.registering(Exec::class) {
 
 val withWindows = providers.gradleProperty("h2.windows").map { it == "true" }.orElse(false)
 
-val assembleAppResources by tasks.registering(Sync::class) {
+val assembleAppResources = tasks.register<Sync>("assembleAppResources") {
     group = "native"
     into(appResourcesDir)
     from(rootProject.layout.projectDirectory.dir("resources/drumkits")) {
@@ -102,7 +104,7 @@ compose.desktop {
             vendor = "Hydrogenoid"
             licenseFile.set(rootProject.file("LICENSE"))
             appResourcesRootDir.set(appResourcesDir)
-            modules("java.desktop", "java.prefs", "jdk.unsupported")
+            modules("java.desktop", "java.prefs", "java.instrument", "java.logging", "jdk.unsupported")
             linux {
                 packageName = "hydrogenoid"
                 menuGroup = "AudioVideo;Audio;Midi"
@@ -119,4 +121,89 @@ compose.desktop {
 // Les tâches de Compose qui copient les ressources passent après les nôtres.
 tasks.matching { it.name.startsWith("prepareAppResources") || it.name.startsWith("run") }.configureEach {
     dependsOn(assembleAppResources)
+}
+
+// ---------------------------------------------------------------------------
+// Paquets portables : Linux (image Compose/jpackage avec son JRE) et Windows
+// (JAR + JRE Temurin pour Windows + DLL compilée par MinGW), assemblés sur Linux.
+// ---------------------------------------------------------------------------
+val distDir = rootProject.layout.buildDirectory.dir("dist")
+
+tasks.register<Tar>("packageLinuxPortable") {
+    group = "distribution"
+    description = "Archive portable Linux x86_64 (tar.gz)"
+    dependsOn("createDistributable")
+    archiveFileName.set("Hydrogenoid-$appVersion-linux-x64.tar.gz")
+    destinationDirectory.set(distDir)
+    compression = Compression.GZIP
+    from(layout.buildDirectory.dir("compose/binaries/main/app")) {
+        into("")
+        // Les droits d'exécution ne sont pas conservés par défaut dans l'archive.
+        filesMatching(listOf("*/bin/*", "*/lib/runtime/bin/*", "*/lib/runtime/lib/jspawnhelper", "*/lib/runtime/lib/jexec", "**/*.so")) {
+            permissions { unix("rwxr-xr-x") }
+        }
+    }
+    from(rootProject.file("packaging/linux")) {
+        into("Hydrogenoid")
+        filePermissions { unix("rwxr-xr-x") }
+    }
+}
+
+val windowsJreDir = rootProject.layout.buildDirectory.dir("cache/jre-windows-x64")
+
+val downloadWindowsJre = tasks.register("downloadWindowsJre") {
+    group = "distribution"
+    description = "Télécharge le JRE Temurin 21 pour Windows x64 (une seule fois)"
+    val jreDir = windowsJreDir.get().asFile
+    outputs.dir(jreDir)
+    onlyIf { !jreDir.resolve("bin/javaw.exe").isFile }
+    doLast {
+        val parent = jreDir.parentFile.apply { mkdirs() }
+        val zip = File(parent, "jre-windows-x64.zip")
+        URI("https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse").toURL()
+            .openStream().use { input -> zip.outputStream().use { input.copyTo(it) } }
+        val tmp = File(parent, "jre-unzip").apply { deleteRecursively(); mkdirs() }
+        ZipInputStream(zip.inputStream().buffered()).use { z ->
+            var e = z.nextEntry
+            while (e != null) {
+                val out = File(tmp, e.name)
+                if (!out.canonicalPath.startsWith(tmp.canonicalPath)) error("Entrée de zip invalide : ${e.name}")
+                if (e.isDirectory) out.mkdirs() else {
+                    out.parentFile.mkdirs()
+                    out.outputStream().use { z.copyTo(it) }
+                }
+                e = z.nextEntry
+            }
+        }
+        val root = tmp.listFiles()!!.single { it.isDirectory }
+        jreDir.deleteRecursively()
+        if (!root.renameTo(jreDir)) root.copyRecursively(jreDir, overwrite = true)
+        tmp.deleteRecursively()
+        zip.delete()
+    }
+}
+
+val windowsPortableDir = layout.buildDirectory.dir("windows-portable/Hydrogenoid")
+
+val assembleWindowsPortable = tasks.register<Sync>("assembleWindowsPortable") {
+    group = "distribution"
+    dependsOn(buildEngineWindows, downloadWindowsJre, tasks.named("jar"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    into(windowsPortableDir)
+    from(tasks.named("jar")) { into("app") }
+    from(configurations.named("runtimeClasspath")) { into("app") }
+    from(windowsJreDir) { into("runtime") }
+    from(rootProject.layout.projectDirectory.dir("resources/drumkits")) { into("resources/drumkits") }
+    from(buildEngineWindows) { into("resources") }
+    from(rootProject.file("packaging/windows"))
+    from(rootProject.file("LICENSE"))
+}
+
+tasks.register<Zip>("packageWindowsPortable") {
+    group = "distribution"
+    description = "Archive portable Windows x64 (zip)"
+    dependsOn(assembleWindowsPortable)
+    archiveFileName.set("Hydrogenoid-$appVersion-windows-x64.zip")
+    destinationDirectory.set(distDir)
+    from(windowsPortableDir) { into("Hydrogenoid") }
 }

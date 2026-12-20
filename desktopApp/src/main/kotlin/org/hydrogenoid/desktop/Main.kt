@@ -67,7 +67,10 @@ object DesktopPaths {
     }
 }
 
-fun main() {
+fun main(args: Array<String>) {
+    if (args.isNotEmpty() && args[0].startsWith("--")) {
+        kotlin.system.exitProcess(Cli.run(args))
+    }
     try {
         NativeLibrary.ensureLoaded { DesktopPaths.loadNativeLibrary() }
     } catch (t: Throwable) {

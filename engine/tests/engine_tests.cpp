@@ -1,6 +1,7 @@
 // Hydrogenoid audio engine — stand-alone tests (desktop).
 // Usage: h2engine_tests [scratch-dir] [optional flac file]
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -307,6 +308,73 @@ static void testWavRoundTripAndRender(const std::string& dir) {
     CHECK(stem != nullptr && stem->frames == 176400, "stem file");
 }
 
+static long long nowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Horloge MIDI à 120 BPM : 24 impulsions par noire, soit 1000 trames à 48 kHz.
+static void testMidiClockSync() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    setupPatternMode(e, kit, p, 90.0f);   // tempo de départ différent
+    MidiConfig cfg;
+    cfg.clockSync = true;
+    cfg.transportFollow = true;
+    e.setMidiConfig(cfg);
+    render(e, 64);
+    const long long t0 = nowNs() + 50'000'000LL;   // dans le futur : latence nulle
+    const double interval = 60.0e9 / (120.0 * 24.0);
+    e.midiMessage(0xFA, 0, 0, t0 - 1000);
+    std::vector<float> all;
+    for (int k = 0; k < 24 * 8; ++k) {
+        e.midiMessage(0xF8, 0, 0, t0 + static_cast<long long>(k * interval));
+        const auto block = render(e, 1000);
+        all.insert(all.end(), block.begin(), block.end());
+    }
+    const TransportInfo t = e.transport();
+    CHECK(t.playing, "transport started by MIDI Start + clock");
+    CHECK(std::fabs(t.bpm - 120.0f) < 0.5f, "bpm %f, expected 120", t.bpm);
+    CHECK(t.clockLocked, "clock locked");
+    // 8 noires écoulées = 2 mesures : le kick a sonné au début de chaque mesure.
+    const auto o = onsets(all);
+    CHECK(o.size() >= 2, "onsets %zu", o.size());
+    if (o.size() >= 2) {
+        // Une mesure à 120 BPM = 96 000 trames (tolérance : correction de phase).
+        CHECK(std::abs((o[1] - o[0]) - 96000) < 1500, "bar length %d", o[1] - o[0]);
+    }
+    e.midiMessage(0xFC, 0, 0, 0);
+    render(e, 64);
+    CHECK(!e.transport().playing, "MIDI Stop stops the transport");
+}
+
+static void testMidiNoteTriggers() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    KitInstrument a = instrument("kick", impulse(1.0f));
+    a.params.midiNote = 36;
+    KitInstrument b = instrument("snare", impulse(0.5f));
+    b.params.midiNote = 38;
+    b.params.applyVelocity = false;
+    kit->instruments = {a, b};
+    e.commitKit(kit);
+    e.setMaster(1.0f, false);
+    render(e, 64);
+    e.midiMessage(0x99, 38, 100, 0);   // canal 10, note 38 -> snare
+    const auto x = render(e, 256);
+    CHECK(std::fabs(x[0] - 0.5f) < 1e-3f, "note 38 played the snare: %f", x[0]);
+    MidiConfig cfg;
+    cfg.channel = 0;                    // canal 1 seulement
+    e.setMidiConfig(cfg);
+    render(e, 64);
+    e.midiMessage(0x99, 36, 127, 0);
+    const auto y = render(e, 256);
+    CHECK(std::fabs(y[0]) < 1e-6f, "channel filter ignores channel 10");
+}
+
 static void testFlac(const std::string& path) {
     SampleLoadError err;
     auto s = loadSampleFile(path, &err);
@@ -322,6 +390,8 @@ int main(int argc, char** argv) {
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
+    testMidiClockSync();
+    testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

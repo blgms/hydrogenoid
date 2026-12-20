@@ -968,6 +968,12 @@ class AppController(
         }
     }
 
+    /** Écrit tout de suite la sauvegarde automatique (mise en arrière-plan sur Android). */
+    fun flushAutosave() {
+        autosaveJob?.cancel()
+        scope.launch(io) { autosaveNow() }
+    }
+
     private fun autosaveNow() {
         val st = _state.value
         val xml = runCatching { songXml(st.song) }.getOrNull() ?: return
