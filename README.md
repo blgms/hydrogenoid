@@ -56,16 +56,32 @@ Lots à venir :
 
 ## Limites connues du lot 2
 
-- **Pattern unique** : pas encore de multi-patterns ni de mode chanson (lot 3).
-- **Pas de persistance** : le pattern est perdu au relancement de l'app ou au
-  changement de kit.
+- **8 patterns** sélectionnables dans la barre du haut (flèches ou menu) ;
+  le mode chanson qui les enchaînera arrive au lot 3.
+- **Pas de persistance** : les patterns sont perdus au relancement de l'app ou
+  au changement de kit.
 - Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
   (192 étapes max), une note par instrument et par étape.
 - Pas de **swing**.
 - Le suivi visuel de la lecture interroge le moteur toutes les 60 ms (indicatif) ;
   le déclenchement audio, lui, est sample-accurate dans le callback natif.
-- Modifier la signature ou le nombre de mesures pendant la lecture redémarre
-  le pattern depuis le début.
+- Changer de pattern, de signature ou de nombre de mesures **arrête le transport**
+  (choix de simplicité, à réévaluer).
+- **Enregistrement quantifié** : armez le bouton ● puis frappez les pads pendant
+  la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
+  mesure). Armer l'enregistrement à l'arrêt démarre la lecture.
+
+## Interface (depuis la 0.4.0)
+
+- **Barre du haut** : transport (lecture / pause / stop / enregistrement) ;
+  sélecteur de pattern (◀ Pattern n ▶, clic sur le nom pour la liste) ;
+  signature et BPM affichés, **réglables au clic** (dialogues dédiés).
+- **Barre du kit** : nom du kit courant + boutons d'import (dossier / fichier).
+- **Onglets du bas** : Pattern / Chanson (placeholder en attendant le lot 3) /
+  Mixeur / Pads.
+- **Grille du séquenceur** : clic sur une cellule = sélection + création de la
+  note si vide (avec aperçu sonore) + **panneau vertical de vélocité à droite**
+  (slider, suppression, croix de fermeture).
 
 ## Limites connues du lot 1
 
