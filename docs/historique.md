@@ -409,3 +409,17 @@ CHANGELOG, SHA256SUMS). Branche : 8 commits au-dessus de `main`, prête à être
 - Releases publiées sur le fork, de v0.1.0 à v0.4.0, notes tirées du CHANGELOG, binaires joints.
 - Fork : `refonte-multiplateforme` devient la branche par défaut ; commentaire sur la PR #3 pour
   expliquer son lien avec la PR #2 de blgms.
+
+Résultat (2026-12-21) :
+
+- commit `9fb7fc3` (historique, didacticiel PDF, captures, README, CHANGELOG) poussé sur le fork ;
+  la PR #3 compte 9 commits, fusionnable ;
+- tags annotés poussés **sur le fork uniquement** : `v0.1.0` (`73419c4`), `v0.2.0` (`25cf484`),
+  `v0.2.1` (`9eb4c01`), `v0.2.2` (`aeb1e26`), `v0.2.3` (`ff55671`), `v0.3.0` (`204052c`),
+  `v0.4.0` (`9fb7fc3`) ; aucun tag ajouté chez blgms ;
+- 7 releases publiées (https://github.com/totorock-91/hydrogenoid/releases), la 0.4.0 marquée
+  « Latest » : 20 fichiers (APK, archives Linux et Windows, guide HTML, didacticiel PDF, démo,
+  SHA256SUMS), empreintes vérifiées identiques en ligne et en local ;
+- branche par défaut du fork : `refonte-multiplateforme` ;
+- commentaire publié sur la PR #3 (lien avec la PR #2, conflits possibles sur `app/`, releases) et
+  description de la PR complétée (releases, historique, captures).
