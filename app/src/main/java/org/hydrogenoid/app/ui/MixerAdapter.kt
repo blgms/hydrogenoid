@@ -50,15 +50,25 @@ class MixerAdapter(
         fun bind(instrument: DrumkitInstrument) {
             nameText.text = instrument.name
 
-            val volume = volumes[instrument.id] ?: instrument.volume
-            val pan = pans[instrument.id] ?: PanMapping.toPan(instrument.panL, instrument.panR)
+            // Les kits Hydrogen ont des valeurs arbitraires : on les aligne sur
+            // la grille du slider pour éviter son IllegalStateException.
+            val volume = ValueSnap.snap(
+                volumes[instrument.id] ?: instrument.volume,
+                volumeSlider.valueFrom, volumeSlider.valueTo, volumeSlider.stepSize,
+            )
+            val pan = ValueSnap.snap(
+                pans[instrument.id] ?: PanMapping.toPan(instrument.panL, instrument.panR),
+                panSlider.valueFrom, panSlider.valueTo, panSlider.stepSize,
+            )
             val muted = mutes[instrument.id] ?: instrument.isMuted
+            volumes[instrument.id] = volume
+            pans[instrument.id] = pan
 
             volumeSlider.clearOnChangeListeners()
             panSlider.clearOnChangeListeners()
             muteCheckBox.setOnCheckedChangeListener(null)
 
-            volumeSlider.value = volume.coerceIn(0f, 1.5f)
+            volumeSlider.value = volume
             panSlider.value = pan
             muteCheckBox.isChecked = muted
 

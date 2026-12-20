@@ -63,4 +63,27 @@ class DrumkitParserTest {
         val xml = "<notadrumkit/>".byteInputStream()
         DrumkitParser().parse(xml)
     }
+
+    @Test
+    fun `valeurs non finies remplacées par les défauts`() {
+        val xml = """
+            <drumkit_info><name>K</name><instrumentList><instrument>
+              <id>0</id><name>X</name>
+              <volume>NaN</volume><pan_L>Infinity</pan_L><pan_R>-Infinity</pan_R><gain>NaN</gain>
+              <instrumentComponent><layer>
+                <filename>a.wav</filename><min>NaN</min><max>Infinity</max><gain>NaN</gain>
+              </layer></instrumentComponent>
+            </instrument></instrumentList></drumkit_info>
+        """.trimIndent()
+
+        val instrument = DrumkitParser().parse(xml.byteInputStream()).instruments[0]
+
+        assertEquals(1f, instrument.volume, 0.0001f)
+        assertEquals(1f, instrument.panL, 0.0001f)
+        assertEquals(1f, instrument.panR, 0.0001f)
+        assertEquals(1f, instrument.gain, 0.0001f)
+        assertEquals(0f, instrument.layers[0].minVelocity, 0.0001f)
+        assertEquals(1f, instrument.layers[0].maxVelocity, 0.0001f)
+        assertEquals(1f, instrument.layers[0].gain, 0.0001f)
+    }
 }

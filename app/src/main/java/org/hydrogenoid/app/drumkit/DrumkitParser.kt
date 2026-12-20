@@ -41,23 +41,29 @@ class DrumkitParser {
             .map { layer ->
                 DrumkitLayer(
                     filename = layer.childText("filename"),
-                    minVelocity = layer.childText("min", "0").toFloatOrNull() ?: 0f,
-                    maxVelocity = layer.childText("max", "1").toFloatOrNull() ?: 1f,
-                    gain = layer.childText("gain", "1").toFloatOrNull() ?: 1f,
+                    minVelocity = layer.floatChild("min", 0f),
+                    maxVelocity = layer.floatChild("max", 1f),
+                    gain = layer.floatChild("gain", 1f),
                 )
             }
 
         return DrumkitInstrument(
             id = element.childText("id", "0").toIntOrNull() ?: 0,
             name = element.childText("name", "Instrument"),
-            volume = element.childText("volume", "1").toFloatOrNull() ?: 1f,
-            panL = element.childText("pan_L", "1").toFloatOrNull() ?: 1f,
-            panR = element.childText("pan_R", "1").toFloatOrNull() ?: 1f,
-            gain = element.childText("gain", "1").toFloatOrNull() ?: 1f,
+            volume = element.floatChild("volume", 1f),
+            panL = element.floatChild("pan_L", 1f),
+            panR = element.floatChild("pan_R", 1f),
+            gain = element.floatChild("gain", 1f),
             isMuted = element.childText("isMuted", "false") == "true",
             applyVelocity = element.childText("applyVelocity", "true") != "false",
             layers = layers,
         )
+    }
+
+    /** Valeur flottante bornée aux nombres finis (NaN/Infinity remplacés). */
+    private fun Element.floatChild(tag: String, default: Float): Float {
+        val raw = childText(tag, default.toString()).toFloatOrNull() ?: default
+        return if (raw.isFinite()) raw else default
     }
 
     private fun Element.child(tag: String): Element? =
