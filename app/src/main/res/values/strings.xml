@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hydrogenoid</string>
-    <string name="lot0_status">Hydrogenoid — socle du projet (lot 0).\nLe moteur audio arrive au lot 1.</string>
+    <string name="import_kit">Importer un dossier</string>
+    <string name="import_file">Importer un fichier</string>
+    <string name="tab_pads">Pads</string>
+    <string name="tab_mixer">Mixer</string>
+    <string name="master_volume">Volume général</string>
+    <string name="pad_hint">Touchez un pad : en haut = fort, en bas = doux</string>
+    <string name="mute">Muet</string>
+    <string name="volume">Volume</string>
+    <string name="pan">Panoramique</string>
+    <string name="audio_start_error">Impossible de démarrer le flux audio.</string>
+    <string name="kit_xml_missing">Aucun drumkit.xml trouvé dans ce dossier.</string>
+    <string name="kit_sample_errors">Samples non chargés : %1$s</string>
+    <string name="kit_load_error">Erreur de chargement du kit : %1$s</string>
+    <string name="kit_import_started">Import du kit en cours…</string>
+    <string name="kit_import_error">Erreur d\'import du kit : %1$s</string>
 </resources>
