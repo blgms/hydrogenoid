@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hydrogenoid</string>
-    <string name="import_kit">Importer un kit</string>
+    <string name="import_kit">Importer un dossier</string>
+    <string name="import_zip">Importer un .zip</string>
     <string name="tab_pads">Pads</string>
     <string name="tab_mixer">Mixer</string>
     <string name="master_volume">Volume général</string>

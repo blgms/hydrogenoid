@@ -62,5 +62,7 @@ Lots à venir :
 - Limites du moteur : 32 instruments, 8 couches de vélocité par instrument, 24 voix.
 - ABIs compilées : `arm64-v8a` et `x86_64`.
 - Un kit de démonstration synthétisé (`tools/generate_demo_kit.py`) est embarqué ;
-  l'import de kits personnels se fait via le bouton « Importer un kit » (dossier
-  contenant un `drumkit.xml` et ses samples).
+  l'import de kits personnels se fait via « Importer un dossier » (dossier contenant
+  un `drumkit.xml` et ses samples) ou « Importer un .zip » (archive du dossier du kit,
+  recommandé si le sélecteur de fichiers de votre environnement renvoie des URI
+  non standard, par ex. Waydroid).
