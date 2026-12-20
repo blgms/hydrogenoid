@@ -18,8 +18,8 @@ import com.google.android.material.slider.Slider
 import org.hydrogenoid.app.audio.AudioEngine
 import org.hydrogenoid.app.drumkit.Drumkit
 import org.hydrogenoid.app.drumkit.DrumkitParser
+import org.hydrogenoid.app.drumkit.KitArchiveExtractor
 import org.hydrogenoid.app.drumkit.PanMapping
-import org.hydrogenoid.app.drumkit.ZipKitExtractor
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
 import java.io.File
@@ -42,9 +42,9 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) importKitFolder(uri)
         }
 
-    private val importZipLauncher =
+    private val importArchiveLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) importKitZip(uri)
+            if (uri != null) importKitArchive(uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,8 +81,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.buttonImportKit).setOnClickListener {
             importFolderLauncher.launch(null)
         }
-        findViewById<Button>(R.id.buttonImportZip).setOnClickListener {
-            importZipLauncher.launch(arrayOf("*/*"))
+        findViewById<Button>(R.id.buttonImportFile).setOnClickListener {
+            importArchiveLauncher.launch(arrayOf("*/*"))
         }
         findViewById<Slider>(R.id.masterVolumeSlider).addOnChangeListener { _, value, _ ->
             audioEngine.setMasterVolume(value)
@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun importKitZip(uri: Uri) {
+    private fun importKitArchive(uri: Uri) {
         Toast.makeText(this, R.string.kit_import_started, Toast.LENGTH_SHORT).show()
         ioExecutor.execute {
             try {
@@ -175,7 +175,7 @@ class MainActivity : AppCompatActivity() {
                 val targetDir = File(filesDir, "$DRUMKITS_DIR/${safeName(baseName)}")
                 val input = contentResolver.openInputStream(uri)
                     ?: throw IllegalArgumentException("Flux illisible")
-                input.use { ZipKitExtractor.extract(it, targetDir) }
+                input.use { KitArchiveExtractor.extract(it, targetDir) }
                 runOnUiThread { loadKit(findKitDir(targetDir)) }
             } catch (e: Exception) {
                 showImportError(uri = uri, error = e)

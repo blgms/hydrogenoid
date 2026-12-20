@@ -63,6 +63,7 @@ Lots à venir :
 - ABIs compilées : `arm64-v8a` et `x86_64`.
 - Un kit de démonstration synthétisé (`tools/generate_demo_kit.py`) est embarqué ;
   l'import de kits personnels se fait via « Importer un dossier » (dossier contenant
-  un `drumkit.xml` et ses samples) ou « Importer un .zip » (archive du dossier du kit,
-  recommandé si le sélecteur de fichiers de votre environnement renvoie des URI
-  non standard, par ex. Waydroid).
+  un `drumkit.xml` et ses samples) ou « Importer un fichier » (archive `.zip`,
+  `.h2drumkit` — le tar.gz d'export d'Hydrogen — ou tar simple, détectés d'après le
+  contenu du fichier). L'import par fichier est recommandé si le sélecteur de
+  fichiers de votre environnement renvoie des URI non standard, par ex. Waydroid.
