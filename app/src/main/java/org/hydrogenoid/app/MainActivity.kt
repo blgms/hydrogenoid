@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioEngine: AudioEngine
     private lateinit var kitNameText: TextView
     private lateinit var padsRecycler: RecyclerView
+    private lateinit var padsContainer: View
     private lateinit var mixerRecycler: RecyclerView
     private lateinit var mixerContainer: View
     private lateinit var chansonPlaceholder: View
@@ -125,6 +126,7 @@ class MainActivity : AppCompatActivity() {
 
         kitNameText = findViewById(R.id.kitNameText)
         padsRecycler = findViewById(R.id.padsRecycler)
+        padsContainer = findViewById(R.id.padsContainer)
         mixerRecycler = findViewById(R.id.mixerRecycler)
         mixerContainer = findViewById(R.id.mixerContainer)
         chansonPlaceholder = findViewById(R.id.chansonPlaceholder)
@@ -218,7 +220,7 @@ class MainActivity : AppCompatActivity() {
         sequencerContainer.visibility = if (tab == TAB_PATTERN) View.VISIBLE else View.GONE
         chansonPlaceholder.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
         mixerContainer.visibility = if (tab == TAB_MIXER) View.VISIBLE else View.GONE
-        padsRecycler.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
+        padsContainer.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
     }
 
     // --- Transport ---

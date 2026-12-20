@@ -73,15 +73,18 @@ Lots à venir :
 
 ## Interface (depuis la 0.4.0)
 
-- **Barre du haut** : transport (lecture / pause / stop / enregistrement) ;
-  sélecteur de pattern (◀ Pattern n ▶, clic sur le nom pour la liste) ;
-  signature et BPM affichés, **réglables au clic** (dialogues dédiés).
-- **Barre du kit** : nom du kit courant + boutons d'import (dossier / fichier).
+- **Orientation verrouillée en paysage** (`sensorLandscape`), pensée pour des
+  écrans de 6" : barre de transport **sur une seule ligne** (lecture / pause /
+  stop / enregistrement, sélecteur de pattern ◀ Pattern n ▶, signature et BPM
+  réglables au clic), boutons compacts pour maximiser la hauteur de la grille.
+- **Barre du kit** (nom + imports dossier / fichier) visible **uniquement dans
+  l'onglet Pads**.
 - **Onglets du bas** : Pattern / Chanson (placeholder en attendant le lot 3) /
   Mixeur / Pads.
 - **Grille du séquenceur** : clic sur une cellule = sélection + création de la
   note si vide (avec aperçu sonore) + **panneau vertical de vélocité à droite**
-  (slider, suppression, croix de fermeture).
+  (slider, suppression, croix de fermeture) ; **second clic sur la cellule
+  sélectionnée = suppression de la note**.
 
 ## Limites connues du lot 1
 

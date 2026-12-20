@@ -4,9 +4,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="4dp">
 
-    <!-- Barre de transport -->
+    <!-- Barre de transport sur une seule ligne (paysage) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -19,6 +19,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:contentDescription="@string/cd_play"
+            android:minHeight="40dp"
             android:text="@string/transport_play"
             android:textSize="16sp" />
 
@@ -28,6 +29,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:contentDescription="@string/cd_pause"
+            android:minHeight="40dp"
             android:text="@string/transport_pause"
             android:textSize="16sp" />
 
@@ -37,6 +39,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:contentDescription="@string/cd_stop"
+            android:minHeight="40dp"
             android:text="@string/transport_stop"
             android:textSize="16sp" />
 
@@ -46,21 +49,16 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:contentDescription="@string/cd_record"
+            android:minHeight="40dp"
             android:text="@string/transport_record"
             android:textSize="16sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
 
         <Button
             android:id="@+id/buttonPatternPrev"
             android:layout_width="44dp"
             android:layout_height="wrap_content"
             android:contentDescription="@string/cd_pattern_prev"
+            android:minHeight="40dp"
             android:text="@string/transport_previous"
             android:textSize="12sp" />
 
@@ -68,7 +66,8 @@
             android:id="@+id/buttonPatternName"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_weight="1.4"
+            android:minHeight="40dp"
             android:text="@string/pattern_name_default"
             android:textSize="13sp" />
 
@@ -77,6 +76,7 @@
             android:layout_width="44dp"
             android:layout_height="wrap_content"
             android:contentDescription="@string/cd_pattern_next"
+            android:minHeight="40dp"
             android:text="@string/transport_next"
             android:textSize="12sp" />
 
@@ -84,6 +84,7 @@
             android:id="@+id/buttonSignature"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="40dp"
             android:text="@string/signature_default"
             android:textSize="13sp" />
 
@@ -91,40 +92,9 @@
             android:id="@+id/buttonBpm"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="40dp"
             android:text="@string/bpm_default"
             android:textSize="13sp" />
-    </LinearLayout>
-
-    <!-- Barre du kit courant -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/kitNameText"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/buttonImportKit"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/import_kit"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/buttonImportFile"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/import_file"
-            android:textSize="11sp" />
     </LinearLayout>
 
     <!-- Zone centrale -->
@@ -183,11 +153,53 @@
                 android:layout_weight="1" />
         </LinearLayout>
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/padsRecycler"
+        <!-- Onglet Pads : barre du kit + grille de pads -->
+        <LinearLayout
+            android:id="@+id/padsContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/kitNameText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/buttonImportKit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="40dp"
+                    android:text="@string/import_kit"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/buttonImportFile"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="40dp"
+                    android:text="@string/import_file"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/padsRecycler"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+        </LinearLayout>
     </FrameLayout>
 
     <!-- Onglets du bas -->
@@ -201,6 +213,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minHeight="40dp"
             android:text="@string/tab_pattern"
             android:textSize="12sp" />
 
@@ -209,6 +222,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minHeight="40dp"
             android:text="@string/tab_chanson"
             android:textSize="12sp" />
 
@@ -217,6 +231,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minHeight="40dp"
             android:text="@string/tab_mixer"
             android:textSize="12sp" />
 
@@ -225,6 +240,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:minHeight="40dp"
             android:text="@string/tab_pads"
             android:textSize="12sp" />
     </LinearLayout>

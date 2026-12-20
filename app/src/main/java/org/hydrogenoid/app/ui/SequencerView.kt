@@ -21,7 +21,8 @@ import org.hydrogenoid.app.music.Pattern
  *
  * Interaction : un clic sur une cellule la sélectionne, crée la note si elle
  * est vide (vélocité par défaut, avec aperçu sonore via le listener) et ouvre
- * le panneau vertical de vélocité à droite. Le panneau se ferme par sa croix.
+ * le panneau vertical de vélocité à droite. Un second clic sur la cellule
+ * sélectionnée supprime la note. Le panneau se ferme par sa croix.
  */
 class SequencerView @JvmOverloads constructor(
     context: Context,
@@ -186,6 +187,18 @@ class SequencerView @JvmOverloads constructor(
 
     private fun selectCell(step: Int, instrumentIndex: Int) {
         val pattern = pattern ?: return
+
+        // Second clic sur la cellule déjà sélectionnée : suppression de la note.
+        if (step == selectedStep && instrumentIndex == selectedInstrument &&
+            velocityPanel.visibility == VISIBLE
+        ) {
+            pattern.setVelocity(step, instrumentIndex, 0f)
+            adapter.notifyItemChanged(step)
+            listener?.onNoteChanged(step, instrumentIndex, 0f)
+            hideVelocityPanel()
+            return
+        }
+
         selectedStep = step
         selectedInstrument = instrumentIndex
         adapter.setSelection(step, instrumentIndex)
@@ -260,8 +273,8 @@ class SequencerView @JvmOverloads constructor(
 
     companion object {
         private const val COLUMN_WIDTH_DP = 48
-        private const val CELL_HEIGHT_DP = 40
-        private const val HEADER_HEIGHT_DP = 24
+        private const val CELL_HEIGHT_DP = 36
+        private const val HEADER_HEIGHT_DP = 22
         private const val NAMES_WIDTH_DP = 88
         private const val VELOCITY_PANEL_WIDTH_DP = 84
     }
