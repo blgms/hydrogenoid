@@ -80,7 +80,7 @@ class SequencerView @JvmOverloads constructor(
             valueFrom = MIN_TEMPO
             valueTo = MAX_TEMPO
             stepSize = 1f
-            value = DEFAULT_TEMPO
+            value = DEFAULT_TEMPO.toFloat()
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addOnChangeListener { _, value, fromUser ->
                 if (fromUser) {
@@ -302,7 +302,7 @@ class SequencerView @JvmOverloads constructor(
         private const val CELL_HEIGHT_DP = 40
         private const val HEADER_HEIGHT_DP = 24
         private const val NAMES_WIDTH_DP = 88
-        private const val DEFAULT_TEMPO = 120f
+        private const val DEFAULT_TEMPO = 120
         private const val MIN_TEMPO = 40f
         private const val MAX_TEMPO = 240f
         private const val DEFAULT_NUMERATOR = 4
