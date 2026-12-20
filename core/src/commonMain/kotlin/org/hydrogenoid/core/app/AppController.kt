@@ -899,6 +899,25 @@ class AppController(
 
     fun cancelExport() = engine.cancelRender()
 
+    // ======================================================== sélecteurs de fichiers
+
+    fun promptOpenSong() = platform.openDocument(DocumentKind.SONG) { it?.let(::openSong) }
+
+    fun promptImportMidi() = platform.openDocument(DocumentKind.MIDI) { it?.let(::importMidi) }
+
+    fun promptImportPattern() = platform.openDocument(DocumentKind.PATTERN) { it?.let(::importPattern) }
+
+    fun promptImportKit() = platform.openDocument(DocumentKind.KIT) { it?.let(::importKit) }
+
+    fun promptImportKitFolder() = platform.openKitFolder { it?.let(::importKit) }
+
+    fun deleteSongFile(path: String) {
+        scope.launch {
+            withContext(io) { storage.delete(path) }
+            if (_state.value.songPath == path) _state.update { it.copy(songPath = null, modified = true) }
+        }
+    }
+
     // ============================================================== réglages et session
 
     private fun applySettings(s: Map<String, String>) {
