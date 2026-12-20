@@ -1,32 +1,27 @@
 package org.hydrogenoid.app.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.slider.Slider
 import org.hydrogenoid.app.R
 import org.hydrogenoid.app.music.Pattern
 
 /**
- * Vue complète du séquenceur : contrôles de transport (lecture, tempo,
- * signature rythmique, nombre de mesures) et grille des pas. La colonne des
- * noms d'instruments reste fixe ; les étapes défilent horizontalement et la
- * grille entière défile verticalement dans un ScrollView commun.
+ * Grille du séquenceur et panneau de vélocité. Les contrôles de transport
+ * vivent dans la barre du haut (MainActivity) ; cette vue ne gère que la
+ * grille et l'édition des notes.
  *
- * Un appui sur une cellule active/désactive la note ; un appui long ouvre
- * le réglage de vélocité.
+ * Interaction : un clic sur une cellule la sélectionne, crée la note si elle
+ * est vide (vélocité par défaut, avec aperçu sonore via le listener) et ouvre
+ * le panneau vertical de vélocité à droite. Le panneau se ferme par sa croix.
  */
 class SequencerView @JvmOverloads constructor(
     context: Context,
@@ -34,10 +29,10 @@ class SequencerView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
 
     interface Listener {
-        fun onTempoChanged(bpm: Float)
-        fun onPlayRequested()
-        fun onStopRequested()
-        fun onPatternChanged()
+        /** Création, édition ou suppression (velocity = 0) d'une note. */
+        fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float)
+        fun onPreviewRequested(instrumentIndex: Int, velocity: Float)
+        fun onPatternCleared()
     }
 
     var listener: Listener? = null
@@ -46,95 +41,57 @@ class SequencerView @JvmOverloads constructor(
         get() = pattern
 
     private var pattern: Pattern? = null
-    private var playing = false
-    private var updatingSpinners = false
+    private var instrumentNames: List<String> = emptyList()
+    private var selectedStep = -1
+    private var selectedInstrument = -1
 
     private val density = resources.displayMetrics.density
     private val columnWidth = (COLUMN_WIDTH_DP * density).toInt()
     private val cellHeight = (CELL_HEIGHT_DP * density).toInt()
     private val headerHeight = (HEADER_HEIGHT_DP * density).toInt()
 
-    private val playButton: Button
-    private val numeratorSpinner: Spinner
-    private val denominatorSpinner: Spinner
-    private val barsSpinner: Spinner
     private val namesColumn: LinearLayout
     private val adapter: SequencerAdapter
+    private val velocityPanel: LinearLayout
+    private val velocitySlider: VerticalSliderView
+    private val velocityValueText: TextView
+    private val velocityInstrumentText: TextView
 
     init {
         orientation = VERTICAL
 
-        val transportRow = LinearLayout(context).apply {
+        val hintRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        playButton = Button(context).apply {
-            text = context.getString(R.string.sequencer_play)
-        }
-        val tempoText = TextView(context).apply {
-            text = context.getString(R.string.sequencer_tempo_format, DEFAULT_TEMPO)
-            textSize = 14f
-            setPadding(12, 0, 12, 0)
-        }
-        val tempoSlider = Slider(context).apply {
-            valueFrom = MIN_TEMPO
-            valueTo = MAX_TEMPO
-            stepSize = 1f
-            value = DEFAULT_TEMPO.toFloat()
+        hintRow.addView(TextView(context).apply {
+            text = context.getString(R.string.sequencer_hint)
+            textSize = 11f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addOnChangeListener { _, value, fromUser ->
-                if (fromUser) {
-                    tempoText.text = context.getString(R.string.sequencer_tempo_format, value.toInt())
-                    listener?.onTempoChanged(value)
-                }
-            }
-        }
-        transportRow.addView(playButton)
-        transportRow.addView(tempoText)
-        transportRow.addView(tempoSlider)
-        addView(transportRow)
-
-        val signatureRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        numeratorSpinner = makeSpinner((1..Pattern.MAX_NUMERATOR).map { it.toString() })
-        denominatorSpinner = makeSpinner(Pattern.ALLOWED_DENOMINATORS.map { it.toString() })
-        barsSpinner = makeSpinner((1..Pattern.MAX_BARS).map { it.toString() })
+        })
         val clearButton = Button(context).apply {
             text = context.getString(R.string.sequencer_clear)
+            textSize = 12f
         }
-        signatureRow.addView(numeratorSpinner)
-        signatureRow.addView(TextView(context).apply { text = "/" })
-        signatureRow.addView(denominatorSpinner)
-        signatureRow.addView(TextView(context).apply {
-            text = "×"
-            setPadding(12, 0, 4, 0)
-        })
-        signatureRow.addView(barsSpinner)
-        signatureRow.addView(TextView(context).apply {
-            text = context.getString(R.string.sequencer_bars_label)
-            setPadding(4, 0, 12, 0)
-        })
-        signatureRow.addView(clearButton)
-        addView(signatureRow)
+        hintRow.addView(clearButton)
+        addView(hintRow)
 
-        val signatureListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (!updatingSpinners) applySignature()
-            }
-
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        val mainRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            )
         }
-        numeratorSpinner.onItemSelectedListener = signatureListener
-        denominatorSpinner.onItemSelectedListener = signatureListener
-        barsSpinner.onItemSelectedListener = signatureListener
 
         val scrollView = ScrollView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
         val gridRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
         }
         namesColumn = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -149,59 +106,132 @@ class SequencerView @JvmOverloads constructor(
         }
         adapter = SequencerAdapter(
             cellHeight, columnWidth, headerHeight,
-            onCellClick = { step, index -> toggleCell(step, index) },
-            onCellLongClick = { step, index -> showVelocityDialog(step, index) },
+            onCellClick = { step, index -> selectCell(step, index) },
         )
         stepsRecycler.adapter = adapter
         gridRow.addView(namesColumn)
         gridRow.addView(stepsRecycler)
         scrollView.addView(gridRow)
-        addView(scrollView)
+        mainRow.addView(scrollView)
 
-        playButton.setOnClickListener {
-            setPlaying(!playing)
-            if (playing) listener?.onPlayRequested() else listener?.onStopRequested()
+        velocityPanel = LinearLayout(context).apply {
+            orientation = VERTICAL
+            visibility = GONE
+            setBackgroundColor(Color.rgb(35, 35, 35))
+            setPadding(8, 8, 8, 8)
+            layoutParams = LinearLayout.LayoutParams(
+                (VELOCITY_PANEL_WIDTH_DP * density).toInt(),
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
         }
+        val closeButton = Button(context).apply {
+            text = "✕"
+            textSize = 12f
+            contentDescription = context.getString(R.string.cd_close)
+            setOnClickListener { hideVelocityPanel() }
+        }
+        velocityInstrumentText = TextView(context).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            maxLines = 2
+        }
+        velocityValueText = TextView(context).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+        }
+        velocitySlider = VerticalSliderView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            )
+            onValueChange = { value -> onSliderValueChanged(value) }
+        }
+        val deleteButton = Button(context).apply {
+            text = context.getString(R.string.sequencer_delete)
+            textSize = 11f
+            setOnClickListener { deleteSelectedNote() }
+        }
+        velocityPanel.addView(closeButton)
+        velocityPanel.addView(velocityInstrumentText)
+        velocityPanel.addView(velocityValueText)
+        velocityPanel.addView(velocitySlider)
+        velocityPanel.addView(deleteButton)
+        mainRow.addView(velocityPanel)
+
+        addView(mainRow)
+
         clearButton.setOnClickListener {
             pattern?.clear()
             adapter.notifyDataSetChanged()
-            listener?.onPatternChanged()
+            hideVelocityPanel()
+            listener?.onPatternCleared()
         }
     }
 
-    /** Nouvelle grille pour le kit courant ; réinitialise la signature à 4/4, 1 mesure. */
-    fun setKit(instruments: List<Pair<Int, String>>) {
-        pattern = Pattern(instruments.map { it.first })
+    /** Attache un pattern et les noms d'instruments correspondants. */
+    fun setPattern(pattern: Pattern, instrumentNames: List<String>) {
+        this.pattern = pattern
+        this.instrumentNames = instrumentNames
         adapter.pattern = pattern
-        rebuildNames(instruments.map { it.second })
-        updatingSpinners = true
-        numeratorSpinner.setSelection(DEFAULT_NUMERATOR - 1)
-        denominatorSpinner.setSelection(Pattern.ALLOWED_DENOMINATORS.indexOf(DEFAULT_DENOMINATOR))
-        barsSpinner.setSelection(0)
-        updatingSpinners = false
-        setPlaying(false)
-        adapter.setPlayingStep(-1)
+        rebuildNames(instrumentNames)
+        hideVelocityPanel()
     }
 
-    fun setPlaying(playing: Boolean) {
-        this.playing = playing
-        playButton.text = context.getString(
-            if (playing) R.string.sequencer_stop else R.string.sequencer_play
-        )
+    fun refresh() = adapter.notifyDataSetChanged()
+
+    fun refreshStep(step: Int) {
+        if (step >= 0 && step < adapter.itemCount) adapter.notifyItemChanged(step)
     }
 
     fun setPlayingStep(step: Int) = adapter.setPlayingStep(step)
 
-    private fun makeSpinner(values: List<String>): Spinner =
-        Spinner(context).apply {
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_item, values).apply {
-                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
+    private fun selectCell(step: Int, instrumentIndex: Int) {
+        val pattern = pattern ?: return
+        selectedStep = step
+        selectedInstrument = instrumentIndex
+        adapter.setSelection(step, instrumentIndex)
+
+        var velocity = pattern.getVelocity(step, instrumentIndex)
+        if (velocity <= 0f) {
+            velocity = Pattern.DEFAULT_VELOCITY
+            pattern.setVelocity(step, instrumentIndex, velocity)
+            listener?.onNoteChanged(step, instrumentIndex, velocity)
+            adapter.notifyItemChanged(step)
         }
+        listener?.onPreviewRequested(instrumentIndex, velocity)
+        showVelocityPanel(step, instrumentIndex, velocity)
+    }
+
+    private fun showVelocityPanel(step: Int, instrumentIndex: Int, velocity: Float) {
+        velocityInstrumentText.text = instrumentNames.getOrElse(instrumentIndex) { "" }
+        velocityValueText.text = context.getString(R.string.sequencer_velocity_format, velocity)
+        velocitySlider.setValue(velocity)
+        velocityPanel.visibility = VISIBLE
+    }
+
+    private fun hideVelocityPanel() {
+        velocityPanel.visibility = GONE
+        selectedStep = -1
+        selectedInstrument = -1
+        adapter.setSelection(-1, -1)
+    }
+
+    private fun onSliderValueChanged(value: Float) {
+        val pattern = pattern ?: return
+        if (selectedStep < 0 || selectedInstrument < 0) return
+        pattern.setVelocity(selectedStep, selectedInstrument, value)
+        velocityValueText.text = context.getString(R.string.sequencer_velocity_format, value)
+        adapter.notifyItemChanged(selectedStep)
+        listener?.onNoteChanged(selectedStep, selectedInstrument, value)
+    }
+
+    private fun deleteSelectedNote() {
+        val pattern = pattern ?: return
+        if (selectedStep < 0 || selectedInstrument < 0) return
+        pattern.setVelocity(selectedStep, selectedInstrument, 0f)
+        adapter.notifyItemChanged(selectedStep)
+        listener?.onNoteChanged(selectedStep, selectedInstrument, 0f)
+        hideVelocityPanel()
+    }
 
     private fun rebuildNames(names: List<String>) {
         namesColumn.removeAllViews()
@@ -228,86 +258,11 @@ class SequencerView @JvmOverloads constructor(
         }
     }
 
-    private fun applySignature() {
-        val pattern = pattern ?: return
-        val numerator = numeratorSpinner.selectedItem.toString().toInt()
-        val denominator = denominatorSpinner.selectedItem.toString().toInt()
-        val bars = barsSpinner.selectedItem.toString().toInt()
-        if (numerator == pattern.numerator &&
-            denominator == pattern.denominator &&
-            bars == pattern.bars
-        ) return
-        pattern.setTimeSignature(numerator, denominator, bars)
-        adapter.notifyDataSetChanged()
-        listener?.onPatternChanged()
-    }
-
-    private fun toggleCell(step: Int, instrumentIndex: Int) {
-        val pattern = pattern ?: return
-        val current = pattern.getVelocity(step, instrumentIndex)
-        pattern.setVelocity(
-            step, instrumentIndex,
-            if (current > 0f) 0f else Pattern.DEFAULT_VELOCITY,
-        )
-        adapter.notifyItemChanged(step)
-        listener?.onPatternChanged()
-    }
-
-    private fun showVelocityDialog(step: Int, instrumentIndex: Int) {
-        val pattern = pattern ?: return
-        val current = pattern.getVelocity(step, instrumentIndex)
-            .let { if (it > 0f) it else Pattern.DEFAULT_VELOCITY }
-
-        val valueText = TextView(context).apply {
-            gravity = Gravity.CENTER
-            text = context.getString(R.string.sequencer_velocity_format, current)
-        }
-        val slider = Slider(context).apply {
-            valueFrom = MIN_VELOCITY
-            valueTo = 1f
-            stepSize = VELOCITY_STEP
-            value = ValueSnap.snap(current, MIN_VELOCITY, 1f, VELOCITY_STEP)
-            addOnChangeListener { _, value, _ ->
-                valueText.text = context.getString(R.string.sequencer_velocity_format, value)
-            }
-        }
-        val container = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(48, 24, 48, 0)
-            addView(valueText)
-            addView(slider, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ))
-        }
-        AlertDialog.Builder(context)
-            .setTitle(R.string.sequencer_velocity_title)
-            .setView(container)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                pattern.setVelocity(step, instrumentIndex, slider.value)
-                adapter.notifyItemChanged(step)
-                listener?.onPatternChanged()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(R.string.sequencer_delete) { _, _ ->
-                pattern.setVelocity(step, instrumentIndex, 0f)
-                adapter.notifyItemChanged(step)
-                listener?.onPatternChanged()
-            }
-            .show()
-    }
-
     companion object {
         private const val COLUMN_WIDTH_DP = 48
         private const val CELL_HEIGHT_DP = 40
         private const val HEADER_HEIGHT_DP = 24
         private const val NAMES_WIDTH_DP = 88
-        private const val DEFAULT_TEMPO = 120
-        private const val MIN_TEMPO = 40f
-        private const val MAX_TEMPO = 240f
-        private const val DEFAULT_NUMERATOR = 4
-        private const val DEFAULT_DENOMINATOR = 4
-        private const val MIN_VELOCITY = 0.05f
-        private const val VELOCITY_STEP = 0.05f
+        private const val VELOCITY_PANEL_WIDTH_DP = 84
     }
 }

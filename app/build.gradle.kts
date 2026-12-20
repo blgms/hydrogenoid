@@ -12,8 +12,8 @@ android {
         applicationId = "org.hydrogenoid.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.3.1"
+        versionCode = 8
+        versionName = "0.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

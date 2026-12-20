@@ -315,6 +315,7 @@ public:
     Step steps_[kMaxSteps];
     int totalSteps_ = 0;
     bool playing_ = false;
+    bool paused_ = false;
     int currentStep_ = 0;
     int currentStepUi_ = -1;
     float framesToNextStep_ = 0.0f;
@@ -479,9 +480,24 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeStartSequencer(JNIEnv*, jclass,
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     if (engine->totalSteps_ <= 0) return;
+    if (!engine->paused_) {
+        // Démarrage depuis l'arrêt : on repart du début.
+        engine->currentStep_ = 0;
+        engine->currentStepUi_ = -1;
+        engine->framesToNextStep_ = 0.0f;
+    }
+    // Sinon reprise de pause : on conserve la position.
     engine->playing_ = true;
-    engine->currentStep_ = 0;
-    engine->framesToNextStep_ = 0.0f;
+    engine->paused_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativePauseSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->playing_) return;
+    engine->playing_ = false;
+    engine->paused_ = true;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -489,6 +505,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, 
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     engine->playing_ = false;
+    engine->paused_ = false;
     engine->currentStep_ = 0;
     engine->currentStepUi_ = -1;
     engine->framesToNextStep_ = 0.0f;
@@ -505,5 +522,19 @@ extern "C" JNIEXPORT jint JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetCurrentStep(JNIEnv*, jclass, jlong handle) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
-    return engine->playing_ ? engine->currentStepUi_ : -1;
+    return (engine->playing_ || engine->paused_) ? engine->currentStepUi_ : -1;
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetTransportPosition(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->playing_ || engine->totalSteps_ <= 0 || engine->stepFrames_ <= 0.0f) {
+        return -1.0f;
+    }
+    // Position en étapes (flottant) : étape écoulée + fraction dans l'étape.
+    float fraction = (engine->stepFrames_ - engine->framesToNextStep_) / engine->stepFrames_;
+    fraction = std::min(1.0f, std::max(0.0f, fraction));
+    const int step = engine->currentStepUi_ >= 0 ? engine->currentStepUi_ : 0;
+    return step + fraction;
 }

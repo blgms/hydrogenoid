@@ -20,17 +20,20 @@ class SequencerAdapter(
     private val columnWidth: Int,
     private val headerHeight: Int,
     private val onCellClick: (step: Int, instrumentIndex: Int) -> Unit,
-    private val onCellLongClick: (step: Int, instrumentIndex: Int) -> Unit,
 ) : RecyclerView.Adapter<SequencerAdapter.ColumnViewHolder>() {
 
     var pattern: Pattern? = null
         set(value) {
             field = value
             playingStep = -1
+            selectedStep = -1
+            selectedInstrument = -1
             notifyDataSetChanged()
         }
 
     private var playingStep: Int = -1
+    private var selectedStep: Int = -1
+    private var selectedInstrument: Int = -1
 
     override fun getItemCount(): Int = pattern?.totalSteps ?: 0
 
@@ -68,19 +71,26 @@ class SequencerAdapter(
         holder.cells.removeAllViews()
         for (index in pattern.instrumentIds.indices) {
             val velocity = pattern.getVelocity(position, index)
+            val selected = position == selectedStep && index == selectedInstrument
             val cell = View(holder.cells.context).apply {
                 layoutParams = LinearLayout.LayoutParams(columnWidth - 4, cellHeight - 4).apply {
                     setMargins(2, 2, 2, 2)
                 }
-                background = cellBackground(velocity, barStart)
+                background = cellBackground(velocity, barStart, selected)
                 setOnClickListener { onCellClick(position, index) }
-                setOnLongClickListener {
-                    onCellLongClick(position, index)
-                    true
-                }
             }
             holder.cells.addView(cell)
         }
+    }
+
+    fun setSelection(step: Int, instrumentIndex: Int) {
+        val previousStep = selectedStep
+        selectedStep = step
+        selectedInstrument = instrumentIndex
+        if (previousStep >= 0 && previousStep < itemCount && previousStep != step) {
+            notifyItemChanged(previousStep)
+        }
+        if (step >= 0 && step < itemCount) notifyItemChanged(step)
     }
 
     fun setPlayingStep(step: Int) {
@@ -91,7 +101,7 @@ class SequencerAdapter(
         if (step >= 0 && step < itemCount) notifyItemChanged(step)
     }
 
-    private fun cellBackground(velocity: Float, barStart: Boolean): GradientDrawable {
+    private fun cellBackground(velocity: Float, barStart: Boolean, selected: Boolean): GradientDrawable {
         val color = when {
             velocity > 0f -> Color.argb((255 * (0.35f + 0.65f * velocity)).toInt(), 255, 152, 0)
             barStart -> COLOR_CELL_BAR
@@ -100,6 +110,7 @@ class SequencerAdapter(
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = 6f
+            if (selected) setStroke(4, COLOR_SELECTION)
         }
     }
 
@@ -114,5 +125,6 @@ class SequencerAdapter(
         private val COLOR_TEXT = Color.rgb(200, 200, 200)
         private val COLOR_CELL = Color.rgb(50, 50, 50)
         private val COLOR_CELL_BAR = Color.rgb(75, 75, 75)
+        private val COLOR_SELECTION = Color.rgb(255, 255, 255)
     }
 }

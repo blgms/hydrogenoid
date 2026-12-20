@@ -1,22 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hydrogenoid</string>
-    <string name="import_kit">Importer un dossier</string>
-    <string name="import_file">Importer un fichier</string>
+    <string name="import_kit">Dossier</string>
+    <string name="import_file">Fichier</string>
+    <string name="tab_pattern">Pattern</string>
+    <string name="tab_chanson">Chanson</string>
+    <string name="tab_mixer">Mixeur</string>
     <string name="tab_pads">Pads</string>
-    <string name="tab_mixer">Mixer</string>
-    <string name="tab_sequencer">Séquenceur</string>
-    <string name="sequencer_play">Lecture</string>
-    <string name="sequencer_stop">Stop</string>
-    <string name="sequencer_clear">Effacer</string>
-    <string name="sequencer_bars_label">mes.</string>
-    <string name="sequencer_instrument_header">Instr.</string>
-    <string name="sequencer_tempo_format">%1$d BPM</string>
-    <string name="sequencer_velocity_title">Vélocité de la note</string>
-    <string name="sequencer_velocity_format">Vélocité : %1$.2f</string>
-    <string name="sequencer_delete">Supprimer</string>
     <string name="master_volume">Volume général</string>
-    <string name="pad_hint">Touchez un pad : en haut = fort, en bas = doux</string>
     <string name="mute">Muet</string>
     <string name="volume">Volume</string>
     <string name="pan">Panoramique</string>
@@ -26,4 +17,48 @@
     <string name="kit_load_error">Erreur de chargement du kit : %1$s</string>
     <string name="kit_import_started">Import du kit en cours…</string>
     <string name="kit_import_error">Erreur d\'import du kit : %1$s</string>
+
+    <!-- Transport -->
+    <string name="transport_play">▶</string>
+    <string name="transport_pause">❚❚</string>
+    <string name="transport_stop">■</string>
+    <string name="transport_record">●</string>
+    <string name="transport_previous">◀</string>
+    <string name="transport_next">▶</string>
+    <string name="cd_play">Lecture</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_stop">Stop</string>
+    <string name="cd_record">Enregistrement (appui long : quantization)</string>
+    <string name="cd_pattern_prev">Pattern précédent</string>
+    <string name="cd_pattern_next">Pattern suivant</string>
+    <string name="cd_close">Fermer</string>
+    <string name="pattern_name_default">Pattern 1</string>
+    <string name="pattern_name_format">Pattern %1$d</string>
+    <string name="signature_default">4/4</string>
+    <string name="signature_format">%1$d/%2$d</string>
+    <string name="signature_bars_label">mesures</string>
+    <string name="bpm_default">120 BPM</string>
+    <string name="sequencer_tempo_format">%1$d BPM</string>
+
+    <!-- Boîtes de dialogue -->
+    <string name="bpm_dialog_title">Tempo</string>
+    <string name="signature_dialog_title">Signature rythmique et longueur</string>
+    <string name="pattern_dialog_title">Choisir un pattern</string>
+    <string name="quantization_dialog_title">Quantization de l\'enregistrement</string>
+    <string name="quantization_step">Pas (1/16)</string>
+    <string name="quantization_eighth">Croche (1/8)</string>
+    <string name="quantization_quarter">Noire (1/4)</string>
+    <string name="quantization_half">Blanche (1/2)</string>
+    <string name="quantization_bar">Mesure</string>
+
+    <!-- Séquenceur -->
+    <string name="sequencer_play">Lecture</string>
+    <string name="sequencer_stop">Stop</string>
+    <string name="sequencer_clear">Effacer</string>
+    <string name="sequencer_hint">Clic : note + vélocité</string>
+    <string name="sequencer_instrument_header">Instr.</string>
+    <string name="sequencer_velocity_title">Vélocité de la note</string>
+    <string name="sequencer_velocity_format">%1$.2f</string>
+    <string name="sequencer_delete">Supprimer</string>
+    <string name="chanson_placeholder">Mode chanson — arrive au lot 3</string>
 </resources>

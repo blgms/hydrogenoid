@@ -83,12 +83,18 @@ class AudioEngine(sampleRate: Int) {
 
     fun startSequencer() = nativeStartSequencer(handle)
 
+    /** Suspend la lecture en conservant la position ; startSequencer() reprend. */
+    fun pauseSequencer() = nativePauseSequencer(handle)
+
     fun stopSequencer() = nativeStopSequencer(handle)
 
     fun isSequencerPlaying(): Boolean = nativeIsSequencerPlaying(handle)
 
-    /** Étape en cours de lecture, ou -1 si le séquenceur est arrêté. */
+    /** Étape en cours de lecture (ou de pause), ou -1 si arrêté. */
     fun currentStep(): Int = nativeGetCurrentStep(handle)
+
+    /** Position de lecture en étapes (flottant), ou -1 si arrêté. Pour la quantization. */
+    fun transportPositionSteps(): Float = nativeGetTransportPosition(handle)
 
     private external fun nativeCreate(sampleRate: Int): Long
     private external fun nativeDestroy(handle: Long)
@@ -120,9 +126,11 @@ class AudioEngine(sampleRate: Int) {
     private external fun nativeSetPatternLength(handle: Long, totalSteps: Int)
     private external fun nativeSetStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
     private external fun nativeStartSequencer(handle: Long)
+    private external fun nativePauseSequencer(handle: Long)
     private external fun nativeStopSequencer(handle: Long)
     private external fun nativeIsSequencerPlaying(handle: Long): Boolean
     private external fun nativeGetCurrentStep(handle: Long): Int
+    private external fun nativeGetTransportPosition(handle: Long): Float
 
     companion object {
         const val MAX_INSTRUMENTS = 32
