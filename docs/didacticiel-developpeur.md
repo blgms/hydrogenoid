@@ -16,8 +16,9 @@ des files sans verrou (`queues.h`). L'interface appelle seulement `AppController
 
 ## 2. Compiler et lancer
 
-Outils : JDK 21, SDK Android (plateforme 37.2, NDK 29.0.14206865, CMake 3.31.6), gcc/CMake/Ninja
-(et MinGW-w64 pour Windows). La recette exacte d'installation est dans `.github/workflows/build.yml`.
+Outils : JDK 21 (avec `JAVA_HOME` défini), SDK Android (plateforme 37.2, NDK 29.0.14206865,
+CMake 3.31.6), gcc/CMake/Ninja (et MinGW-w64 pour Windows). La recette exacte d'installation est
+dans `.github/workflows/build.yml`.
 
 ```sh
 ./gradlew :desktopApp:run                    # version PC
@@ -31,6 +32,8 @@ Outils : JDK 21, SDK Android (plateforme 37.2, NDK 29.0.14206865, CMake 3.31.6),
 cmake -S engine -B build/et -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/et && build/et/h2engine_tests /tmp
 ./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/tmp/captures   # captures d'écran sans écran
 ```
+
+Sans JDK (pas de `JAVA_HOME`), CMake ne construit que les tests du moteur, pas la bibliothèque JNI.
 
 ## 4. Déboguer avec le journal de session
 

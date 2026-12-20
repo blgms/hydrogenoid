@@ -9,7 +9,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ## 1. Installation
 
-### Android (testé pour un Redmi Note 10 5G, Android 13)
+### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
 1. Copiez `Hydrogenoid-0.4.0.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation

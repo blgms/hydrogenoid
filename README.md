@@ -43,7 +43,7 @@ Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur
 
 ## Construction
 
-Prérequis : JDK 21, SDK Android (plateforme 37.2, build-tools 36.1, NDK 29.0.14206865,
+Prérequis : JDK 21 (`JAVA_HOME` défini), SDK Android (plateforme 37.2, build-tools 36.1, NDK 29.0.14206865,
 CMake 3.31.6), et pour le PC : gcc/g++, CMake, Ninja (MinGW-w64 pour la DLL Windows).
 
 ```sh

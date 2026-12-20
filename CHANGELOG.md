@@ -62,6 +62,8 @@ d'Hydrogen s'installent en un geste et chaque session est journalisée.
   chaque branchement ; l'appli retrouve maintenant l'appareil par son nom).
 - PC : identifiants d'entrées MIDI stables (ils dépendaient de l'ordre des appareils).
 - Les adresses de kits contenant des espaces ou des accents sont encodées correctement.
+- Compilation du moteur sur PC : sans JDK (`JAVA_HOME` absent), les tests du moteur se construisent
+  quand même et CMake indique clairement ce qui manque, au lieu d'une erreur « jni.h » obscure.
 
 ## [0.3.0] - 2026-12-20
 
