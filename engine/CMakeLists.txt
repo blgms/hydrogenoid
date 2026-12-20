@@ -15,6 +15,7 @@ option(H2_BUILD_TESTS "Build the engine test program (desktop only)" OFF)
 
 set(H2_CORE_SOURCES
     src/engine.cpp
+    src/log.cpp
     src/sample.cpp
     src/wav_writer.cpp
     src/decoders.c

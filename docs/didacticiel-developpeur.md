@@ -1,0 +1,60 @@
+# Hydrogenoid — démarrer en 10 minutes (développeurs)
+
+Boîte à rythmes compatible Hydrogen pour Android et PC, une seule base de code.
+
+## 1. Les quatre étages
+
+| Dossier | Langage | Rôle |
+|---|---|---|
+| `engine/` | C++17 | Moteur audio (sampler, séquenceur, mixeur, export WAV), sortie Oboe (Android) ou miniaudio (PC), pont JNI `jni_bridge.cpp` |
+| `core/` | Kotlin Multiplatform | Modèle, formats Hydrogen/MIDI, `app/AppController.kt` (tout l'état de l'appli), journal (`log/`), kits en ligne |
+| `ui/` | Compose Multiplatform | Écrans communs Android + PC (`App.kt` en est l'entrée) |
+| `androidApp/`, `desktopApp/` | Kotlin | Glue propre à chaque plate-forme (fichiers, MIDI, démarrage), ligne de commande PC |
+
+Règle d'or : le fil audio (`Engine::process`) ne verrouille ni n'alloue jamais ; tout passe par
+des files sans verrou (`queues.h`). L'interface appelle seulement `AppController`, jamais le moteur.
+
+## 2. Compiler et lancer
+
+Outils : JDK 21, SDK Android (plateforme 37.2, NDK 29.0.14206865, CMake 3.31.6), gcc/CMake/Ninja
+(et MinGW-w64 pour Windows). La recette exacte d'installation est dans `.github/workflows/build.yml`.
+
+```sh
+./gradlew :desktopApp:run                    # version PC
+./gradlew :androidApp:assembleDebug          # APK (adb install -r androidApp/build/outputs/apk/debug/*.apk)
+```
+
+## 3. Tester
+
+```sh
+./gradlew :core:jvmTest :desktopApp:test     # formats, contrôleur, DR-101 simulée, kits en ligne (serveur local)
+cmake -S engine -B build/et -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/et && build/et/h2engine_tests /tmp
+./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/tmp/captures   # captures d'écran sans écran
+```
+
+## 4. Déboguer avec le journal de session
+
+Chaque lancement écrit un fichier `session-AAAAMMJJ-HHMMSS-mmm.log` (15 gardés) :
+PC `~/.local/share/hydrogenoid/logs/`, Android `files/logs/` (menu ☰ › Journal de session ›
+**Exporter…** pour le récupérer). Ligne : `date heure  +secondes  NIVEAU  étiquette  message`.
+
+- Écrire : `Log.i("midi", "…")`, `Log.w(tag, msg, exception)`, `Log.e(…)`,
+  `Log.d("midi") { "…" }` (construit seulement si le « journal détaillé » est actif).
+- Côté C++ : `H2_LOGI("audio", "format %d", x)` (hors fil audio) ; le fil audio compte ses
+  problèmes (`EngineStats` : xruns, voix volées, files pleines), relevés toutes les 2 s.
+- En direct : `adb logcat -s Hydrogenoid h2engine` (Android) ; `HYDROGENOID_LOG=console` (PC).
+- Une session sans ligne « Fin de session » = plantage ou appli tuée : la suivante le signale,
+  et les exceptions non interceptées sont écrites avec leur pile d'appels.
+
+## 5. Où toucher quoi
+
+- Nouvelle action utilisateur : une fonction dans `AppController`, un bouton dans `ui/`.
+- Nouveau réglage du moteur : `engine.h` (commande), `jni_bridge.cpp`, `NativeBridge.kt`,
+  `AudioEngine.kt`, puis `AppController`.
+- MIDI / DR-101 : `core/app/MidiControl.kt` (routage des notes, pads appris, moniteur).
+- Formats Hydrogen : `core/format/` ; chaque écart avec Hydrogen est commenté et testé.
+
+## 6. Contribuer
+
+Une branche par sujet, des commits courts, `./gradlew :core:jvmTest :desktopApp:test` au vert, une
+ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (comme Hydrogen).

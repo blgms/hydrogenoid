@@ -7,6 +7,7 @@
 #include <chrono>
 #include <thread>
 
+#include "log.h"
 #include "wav_writer.h"
 
 namespace h2 {
@@ -29,6 +30,27 @@ long long steadyNowNs() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+// Per-instrument files use FAT "8.3" names because some multitrack recorders
+// (TASCAM DP-008EX) only import WAV files named with 8 letters or digits:
+// two digits for the instrument number, then up to six letters of its name,
+// e.g. "01KICK.WAV".
+std::string stemBaseName(int index, const std::string& name) {
+    char prefix[16];
+    std::snprintf(prefix, sizeof(prefix), "%02d", index + 1);
+    std::string out = prefix;
+    for (const char c : name) {
+        if (out.size() >= 8) break;
+        if (c >= 'a' && c <= 'z') out += static_cast<char>(c - 'a' + 'A');
+        else if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) out += c;
+    }
+    return out;
+}
+
+std::string fileNameOf(const std::string& path) {
+    const size_t slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
 } // namespace
@@ -64,8 +86,19 @@ Engine::~Engine() {
 // ---------------------------------------------------------------------------
 
 void Engine::push(const Command& c) {
-    // If the queue is full the audio thread is not running: drop silently.
-    commands_.push(c);
+    // If the queue is full the audio thread is not running: the command is
+    // dropped and counted (reported in the session log).
+    if (!commands_.push(c)) statCommandsDropped_.fetch_add(1, std::memory_order_relaxed);
+}
+
+EngineStats Engine::stats() {
+    EngineStats s;
+    s.voicesStolen = statVoicesStolen_.load(std::memory_order_relaxed);
+    s.commandsDropped = statCommandsDropped_.load(std::memory_order_relaxed);
+    s.midiDropped = statMidiDropped_.load(std::memory_order_relaxed);
+    s.notesDropped = statNotesDropped_.load(std::memory_order_relaxed);
+    s.peakCpuLoad = peakCpuLoad_.exchange(0.0f, std::memory_order_relaxed);
+    return s;
 }
 
 void Engine::ensureReverb(int instrument) {
@@ -354,7 +387,7 @@ void Engine::midiMessage(int status, int data1, int data2, long long timestampNs
     e.d1 = static_cast<uint8_t>(data1 & 0x7F);
     e.d2 = static_cast<uint8_t>(data2 & 0x7F);
     e.timestampNs = timestampNs;
-    midi_.push(e);
+    if (!midi_.push(e)) statMidiDropped_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Engine::setMidiConfig(const MidiConfig& config) {
@@ -866,7 +899,10 @@ void Engine::advanceTransport(int frames) {
 }
 
 void Engine::insertPending(const PendingNote& n) {
-    if (noteQueueSize_ >= kNoteQueueCapacity) return;
+    if (noteQueueSize_ >= kNoteQueueCapacity) {
+        statNotesDropped_.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     int pos = noteQueueSize_;
     while (pos > 0 && noteQueue_[pos - 1].frame > n.frame) {
         noteQueue_[pos] = noteQueue_[pos - 1];
@@ -989,7 +1025,9 @@ Voice* Engine::allocateVoice() {
         if (!v.active) return &v;
         if (v.age < oldest->age) oldest = &v;
     }
-    return oldest;   // voice stealing: the oldest note is cut
+    // Voice stealing: the oldest note is cut.
+    statVoicesStolen_.fetch_add(1, std::memory_order_relaxed);
+    return oldest;
 }
 
 int Engine::selectLayer(const Component& comp, int instrument, int componentIndex, float velocity) {
@@ -1297,6 +1335,11 @@ void Engine::process(float* interleaved, int frames) {
 int Engine::renderToFile(const RenderOptions& o) {
     renderCancel_.store(false);
     renderProgress_.store(0.0f);
+    const auto started = std::chrono::steady_clock::now();
+    H2_LOGI("export", "Rendu de %s : %d Hz, %d bits, mode %s, %d passage(s), traîne %.1f s%s%s",
+            fileNameOf(o.path).c_str(), o.sampleRate, o.bitDepth, o.mode == PlaybackMode::Song ? "chanson" : "pattern",
+            std::max(1, o.loops), o.tailSeconds, o.includeMetronome ? ", métronome" : "",
+            o.stemsDir.empty() ? "" : ", pistes séparées");
 
     std::shared_ptr<Kit> kit;
     std::shared_ptr<Song> song;
@@ -1305,7 +1348,10 @@ int Engine::renderToFile(const RenderOptions& o) {
         kit = lastKit_;
         song = lastSong_;
     }
-    if (kit == nullptr || song == nullptr) return -1;
+    if (kit == nullptr || song == nullptr) {
+        H2_LOGE("export", "Rendu impossible : aucun kit ou aucune chanson chargés");
+        return -1;
+    }
     Shadow sh;
     {
         std::lock_guard<std::mutex> lock(shadowMutex_);
@@ -1341,7 +1387,10 @@ int Engine::renderToFile(const RenderOptions& o) {
     const int loops = std::max(1, o.loops);
     long long endTick;
     if (o.mode == PlaybackMode::Song) {
-        if (song->lengthTicks <= 0) return -3;
+        if (song->lengthTicks <= 0) {
+            H2_LOGE("export", "Rendu impossible : la séquence de la chanson est vide");
+            return -3;
+        }
         endTick = song->lengthTicks * loops;
     } else {
         int longest = 0;
@@ -1358,7 +1407,10 @@ int Engine::renderToFile(const RenderOptions& o) {
     }
 
     WavWriter master;
-    if (!master.open(o.path, o.sampleRate, o.bitDepth)) return -4;
+    if (!master.open(o.path, o.sampleRate, o.bitDepth)) {
+        H2_LOGE("export", "Impossible de créer le fichier %s", o.path.c_str());
+        return -4;
+    }
 
     const int kitSize = static_cast<int>(kitCopy->instruments.size());
     std::vector<std::unique_ptr<WavWriter>> stems;
@@ -1368,17 +1420,21 @@ int Engine::renderToFile(const RenderOptions& o) {
         stemR.assign(static_cast<size_t>(kitSize) * kMaxBlock, 0.0f);
         offline->stemOutL_ = stemL.data();
         offline->stemOutR_ = stemR.data();
+        // PISTES.TXT gives the instrument behind each short file name.
+        std::string index = "Pistes séparées : fichier -> instrument\r\n";
         for (int i = 0; i < kitSize; ++i) {
-            char prefix[16];
-            std::snprintf(prefix, sizeof(prefix), "%02d_", i + 1);
-            std::string name = kitCopy->instruments[i].name;
-            for (char& ch : name) {
-                const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
-                if (!ok) ch = '_';
-            }
+            const std::string file = stemBaseName(i, kitCopy->instruments[i].name) + ".WAV";
             auto w = std::make_unique<WavWriter>();
-            if (!w->open(o.stemsDir + "/" + prefix + name + ".wav", o.sampleRate, o.bitDepth)) return -5;
+            if (!w->open(o.stemsDir + "/" + file, o.sampleRate, o.bitDepth)) {
+                H2_LOGE("export", "Impossible de créer la piste %s/%s", o.stemsDir.c_str(), file.c_str());
+                master.close();
+                return -5;
+            }
             stems.push_back(std::move(w));
+            index += file + "  " + kitCopy->instruments[i].name + "\r\n";
+        }
+        if (!writeTextFile(o.stemsDir + "/PISTES.TXT", index)) {
+            H2_LOGW("export", "Impossible d'écrire %s/PISTES.TXT", o.stemsDir.c_str());
         }
     }
 
@@ -1389,6 +1445,7 @@ int Engine::renderToFile(const RenderOptions& o) {
     for (;;) {
         if (renderCancel_.load()) {
             master.close();
+            H2_LOGW("export", "Rendu annulé");
             return -2;
         }
         int writeFrames = kMaxBlock;
@@ -1428,6 +1485,13 @@ int Engine::renderToFile(const RenderOptions& o) {
     bool ok = master.close();
     for (auto& w : stems) ok = w->close() && ok;
     renderProgress_.store(1.0f);
+    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+    if (ok) {
+        H2_LOGI("export", "Rendu terminé : %lld trames (%.2f s de musique) en %.2f s", master.framesWritten(),
+                static_cast<double>(master.framesWritten()) / o.sampleRate, elapsed);
+    } else {
+        H2_LOGE("export", "Erreur d'écriture du fichier %s (disque plein ?)", o.path.c_str());
+    }
     return ok ? 0 : -6;
 }
 

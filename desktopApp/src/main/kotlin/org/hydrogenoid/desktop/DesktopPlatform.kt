@@ -10,6 +10,7 @@ import org.hydrogenoid.core.app.ImportSource
 import org.hydrogenoid.core.app.MidiDeviceInfo
 import org.hydrogenoid.core.app.PlatformServices
 import org.hydrogenoid.core.io.LocalFileSource
+import org.hydrogenoid.core.log.Log
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -38,6 +39,7 @@ class DesktopPlatform : PlatformServices {
         DocumentKind.MIDI -> { n -> n.endsWith(".mid", true) || n.endsWith(".midi", true) || n.endsWith(".kar", true) }
         DocumentKind.KIT -> { n -> n.endsWith(".h2drumkit", true) || n.endsWith(".zip", true) || n.endsWith(".tar", true) || n.endsWith(".tar.gz", true) }
         DocumentKind.WAV -> { n -> n.endsWith(".wav", true) }
+        DocumentKind.LOG -> { n -> n.endsWith(".txt", true) || n.endsWith(".log", true) }
     }
 
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) {
@@ -83,6 +85,9 @@ class DesktopPlatform : PlatformServices {
 
     // ------------------------------------------------------------------ MIDI
 
+    /** Identifiant stable d'une entrée (indépendant de l'ordre des appareils). */
+    private fun idOf(info: javax.sound.midi.MidiDevice.Info) = "${info.name}|${info.description}|${info.vendor}"
+
     private fun inputDevices(): List<Pair<javax.sound.midi.MidiDevice.Info, MidiDevice>> =
         MidiSystem.getMidiDeviceInfo().mapNotNull { info ->
             val device = runCatching { MidiSystem.getMidiDevice(info) }.getOrNull() ?: return@mapNotNull null
@@ -92,15 +97,53 @@ class DesktopPlatform : PlatformServices {
         }
 
     override fun midiInputs(): List<MidiDeviceInfo> = runCatching {
-        inputDevices().mapIndexed { i, (info, _) ->
-            MidiDeviceInfo(id = "$i:${info.name}", name = info.name, manufacturer = info.vendor ?: "")
+        inputDevices().map { (info, _) ->
+            MidiDeviceInfo(
+                id = idOf(info), name = info.name, manufacturer = info.vendor ?: "",
+                details = "Java Sound : « ${info.description} », version ${info.version}",
+            )
         }
-    }.getOrDefault(emptyList())
+    }.getOrElse {
+        Log.w("midi", "Liste des entrées MIDI illisible", it)
+        emptyList()
+    }
+
+    @Volatile private var watcher: Thread? = null
+
+    /**
+     * Java Sound ne prévient pas des branchements : la liste des appareils est
+     * relue toutes les deux secondes (noms seulement, sans ouvrir les appareils).
+     */
+    override fun watchMidiDevices(onChange: () -> Unit) {
+        stopWatching()
+        val thread = Thread({
+            var last = runCatching { MidiSystem.getMidiDeviceInfo().map { idOf(it) } }.getOrDefault(emptyList())
+            while (!Thread.currentThread().isInterrupted) {
+                try {
+                    Thread.sleep(2000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                val now = runCatching { MidiSystem.getMidiDeviceInfo().map { idOf(it) } }.getOrDefault(last)
+                if (now != last) {
+                    last = now
+                    scope.launch { onChange() }
+                }
+            }
+        }, "hydrogenoid-midi-watch")
+        thread.isDaemon = true
+        thread.start()
+        watcher = thread
+    }
+
+    fun stopWatching() {
+        watcher?.interrupt()
+        watcher = null
+    }
 
     override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
         closeMidiInputs()
-        val name = id.substringAfter(':')
-        val device = inputDevices().firstOrNull { (info, _) -> info.name == name }?.second ?: return false
+        val device = inputDevices().firstOrNull { (info, _) -> idOf(info) == id }?.second ?: return false
         return runCatching {
             device.open()
             device.transmitter.receiver = object : Receiver {
@@ -114,8 +157,12 @@ class DesktopPlatform : PlatformServices {
                 override fun close() {}
             }
             openDevices += device
+            Log.i("midi", "Entrée Java Sound ouverte : « ${device.deviceInfo.name} »")
             true
-        }.getOrDefault(false)
+        }.getOrElse {
+            Log.w("midi", "Ouverture de l'entrée MIDI impossible", it)
+            false
+        }
     }
 
     override fun closeMidiInputs() {

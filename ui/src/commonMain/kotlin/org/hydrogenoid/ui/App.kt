@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.hydrogenoid.core.app.AppController
+import org.hydrogenoid.core.app.BusyKind
 
 enum class Screen(val label: String, val icon: ImageVector) {
     PATTERN("Pattern", H2Icons.Grid),
@@ -50,7 +51,7 @@ enum class Screen(val label: String, val icon: ImageVector) {
     KIT("Kit", H2Icons.Kit),
 }
 
-enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, ABOUT }
+enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, PAD_MAP, JOURNAL, ONLINE_KITS, ABOUT }
 
 /** Interface complète de Hydrogenoid (Android et PC). */
 @Composable
@@ -111,9 +112,9 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
                                     PatternEditor(controller, state, Modifier.fillMaxSize())
                                 }
                                 Screen.SONG -> SongEditor(controller, state, Modifier.fillMaxSize())
-                                Screen.PADS -> PadsScreen(controller, state, Modifier.fillMaxSize())
+                                Screen.PADS -> PadsScreen(controller, state, Modifier.fillMaxSize(), onDialog = { dialog = it })
                                 Screen.MIXER -> MixerScreen(controller, state, Modifier.fillMaxSize())
-                                Screen.KIT -> KitScreen(controller, state, Modifier.fillMaxSize())
+                                Screen.KIT -> KitScreen(controller, state, Modifier.fillMaxSize(), onDialog = { dialog = it })
                             }
                         }
                     }
@@ -142,7 +143,10 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             AppDialog.OPEN_SONG -> OpenSongDialog(controller) { dialog = null }
             AppDialog.EXPORT_AUDIO -> ExportAudioDialog(controller, state) { dialog = null }
             AppDialog.SONG_INFO -> SongInfoDialog(controller, state) { dialog = null }
-            AppDialog.MIDI -> MidiDialog(controller, state) { dialog = null }
+            AppDialog.MIDI -> MidiDialog(controller, state, onDialog = { dialog = it }) { dialog = null }
+            AppDialog.PAD_MAP -> PadMapDialog(controller, state) { dialog = null }
+            AppDialog.JOURNAL -> JournalDialog(controller, state) { dialog = null }
+            AppDialog.ONLINE_KITS -> OnlineKitsDialog(controller, state) { dialog = null }
             AppDialog.ABOUT -> AboutDialog(controller) { dialog = null }
             null -> {}
         }
@@ -152,7 +156,9 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             AlertDialog(
                 onDismissRequest = {},
                 confirmButton = {
-                    if (state.progress != null) TextButton(onClick = { controller.cancelExport() }) { Text("Annuler") }
+                    if (state.progress != null && (state.busyKind == BusyKind.EXPORT || state.busyKind == BusyKind.DOWNLOAD)) {
+                        TextButton(onClick = { controller.cancelBusy() }) { Text("Annuler") }
+                    }
                 },
                 title = { Text(busy) },
                 text = {

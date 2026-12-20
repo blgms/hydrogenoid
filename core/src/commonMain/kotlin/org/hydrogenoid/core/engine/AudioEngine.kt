@@ -27,10 +27,26 @@ data class LoadReport(val missingSamples: List<String>, val loadedLayers: Int)
 
 enum class ExportFormat(val bits: Int) { PCM16(16), PCM24(24), FLOAT32(32) }
 
+/** Message du moteur natif pour le journal de session. */
+data class EngineLogLine(val level: Int, val tag: String, val message: String)
+
+/** Compteurs du moteur (totaux depuis sa création ; crête CPU depuis la lecture précédente). */
+data class EngineStats(
+    val voicesStolen: Long = 0,
+    val commandsDropped: Long = 0,
+    val midiDropped: Long = 0,
+    val notesDropped: Long = 0,
+    /** Décrochages de la sortie audio (xruns), -1 si inconnu. */
+    val xruns: Long = -1,
+    val peakCpuLoad: Float = 0f,
+    val bufferFrames: Int = 0,
+    val logDropped: Long = 0,
+)
+
 data class RenderRequest(
     val path: String,
-    val sampleRate: Int = 48000,
-    val format: ExportFormat = ExportFormat.PCM24,
+    val sampleRate: Int = 44100,
+    val format: ExportFormat = ExportFormat.PCM16,
     val mode: PlaybackMode = PlaybackMode.SONG,
     /** Mode chanson : nombre de répétitions ; mode pattern : nombre de boucles. */
     val loops: Int = 1,
@@ -93,4 +109,8 @@ interface AudioEngine {
     fun render(request: RenderRequest): Int
     fun renderProgress(): Float
     fun cancelRender()
+
+    /** Messages du moteur en attente (journal de session). */
+    fun pollLogs(): List<EngineLogLine> = emptyList()
+    fun stats(): EngineStats? = null
 }

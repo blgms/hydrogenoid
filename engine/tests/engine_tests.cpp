@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "log.h"
 #include "sample.h"
 #include "wav_writer.h"
 
@@ -304,8 +305,46 @@ static void testWavRoundTripAndRender(const std::string& dir) {
         CHECK(o2.size() == 4, "rendered onsets %zu", o2.size());
         if (o2.size() == 4) CHECK(o2[1] == 44100 && o2[2] == 88200, "positions %d %d", o2[1], o2[2]);
     }
-    auto stem = loadSampleFile(dir + "/01_kick.wav", &err);
-    CHECK(stem != nullptr && stem->frames == 176400, "stem file");
+    // Noms courts « 8.3 » (import sur TASCAM DP-008EX) et index des pistes.
+    auto stem = loadSampleFile(dir + "/01KICK.WAV", &err);
+    CHECK(stem != nullptr && stem->frames == 176400, "stem file 01KICK.WAV");
+    FILE* index = std::fopen((dir + "/PISTES.TXT").c_str(), "rb");
+    CHECK(index != nullptr, "PISTES.TXT written");
+    if (index != nullptr) {
+        char line[256] = {0};
+        const size_t got = std::fread(line, 1, sizeof(line) - 1, index);
+        std::fclose(index);
+        line[got] = '\0';
+        CHECK(std::string(line).find("01KICK.WAV  kick") != std::string::npos, "PISTES.TXT content: %s", line);
+    }
+}
+
+// Journal natif et compteurs remontés à l'application.
+static void testDiagnostics() {
+    int level = 0;
+    std::string tag, message;
+    bool renderStarted = false, renderDone = false;
+    while (popLogMessage(level, tag, message)) {
+        if (tag == "export" && message.find("Rendu de h2test_render.wav") == 0) renderStarted = true;
+        if (tag == "export" && message.find("Rendu terminé : 176400 trames") == 0) renderDone = true;
+    }
+    CHECK(renderStarted && renderDone, "render messages in the engine log");
+
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("long", constant(0.001f, kRate)));
+    e.commitKit(kit);
+    e.setMaster(1.0f, false);
+    render(e, 64);
+    for (int i = 0; i < kMaxVoices + 10; ++i) e.trigger(0, 1.0f);
+    render(e, 64);
+    const EngineStats st = e.stats();
+    CHECK(st.voicesStolen == 10, "voices stolen %d, expected 10", st.voicesStolen);
+    CHECK(st.commandsDropped == 0 && st.midiDropped == 0 && st.notesDropped == 0, "nothing dropped");
+    e.setCpuLoad(0.42f);
+    e.setCpuLoad(0.10f);
+    CHECK(std::fabs(e.stats().peakCpuLoad - 0.42f) < 1e-6f, "peak CPU load kept until read");
+    CHECK(e.stats().peakCpuLoad == 0.0f, "peak CPU load reset after read");
 }
 
 static long long nowNs() {
@@ -390,6 +429,7 @@ int main(int argc, char** argv) {
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
+    testDiagnostics();
     testMidiClockSync();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);

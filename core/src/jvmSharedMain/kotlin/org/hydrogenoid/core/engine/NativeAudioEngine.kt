@@ -191,6 +191,25 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
 
     override fun cancelRender() = NativeBridge.nCancelRender(handle)
 
+    override fun pollLogs(): List<EngineLogLine> {
+        val out = ArrayList<EngineLogLine>()
+        while (out.size < 200) {
+            val line = NativeBridge.nPollLog() ?: break
+            val parts = line.split('\t', limit = 3)
+            if (parts.size == 3) out += EngineLogLine(parts[0].toIntOrNull() ?: 1, parts[1], parts[2])
+        }
+        return out
+    }
+
+    private val statsBuffer = LongArray(8)
+
+    override fun stats(): EngineStats? {
+        if (handle == 0L) return null
+        NativeBridge.nStats(handle, statsBuffer)
+        val b = statsBuffer
+        return EngineStats(b[0], b[1], b[2], b[3], b[4], b[5] / 1000f, b[6].toInt(), b[7])
+    }
+
     /** Libère les objets rendus par le fil audio (à appeler régulièrement). */
     fun collect() = NativeBridge.nCollect(handle)
 

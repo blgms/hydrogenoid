@@ -62,9 +62,22 @@ enum class DocumentKind(val extension: String, val mime: String, val label: Stri
     MIDI("mid", "audio/midi", "Fichier MIDI"),
     KIT("h2drumkit", "application/octet-stream", "Kit Hydrogen"),
     WAV("wav", "audio/wav", "Audio WAV"),
+    LOG("txt", "text/plain", "Journal (texte)"),
 }
 
-data class MidiDeviceInfo(val id: String, val name: String, val manufacturer: String = "")
+data class MidiDeviceInfo(
+    val id: String,
+    val name: String,
+    val manufacturer: String = "",
+    /** Détails pour le journal (type USB/Bluetooth/virtuel, identifiants USB…). */
+    val details: String = "",
+    /** Port logiciel (autre appli, « Midi Through »…) plutôt qu'un appareil branché. */
+    val virtual: Boolean = false,
+) {
+    /** Port virtuel : jamais connecté automatiquement. */
+    val isVirtual: Boolean
+        get() = virtual || listOf("through", "virtual", "virtuel").any { name.contains(it, ignoreCase = true) }
+}
 
 /**
  * Services propres à la plate-forme, fournis par l'application Android ou PC.
@@ -92,6 +105,12 @@ interface PlatformServices {
     /** Ouvre une entrée MIDI ; les messages sont transmis à [onMessage] (status, d1, d2, horodatage ns). */
     fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean
     fun closeMidiInputs()
+
+    /**
+     * Signale l'arrivée ou le départ d'une entrée MIDI (DR-101 branchée ou
+     * débranchée) ; [onChange] est appelé sur le fil de l'interface.
+     */
+    fun watchMidiDevices(onChange: () -> Unit) {}
 
     /** Garde l'écran allumé pendant la lecture (Android). */
     fun keepScreenOn(on: Boolean) {}

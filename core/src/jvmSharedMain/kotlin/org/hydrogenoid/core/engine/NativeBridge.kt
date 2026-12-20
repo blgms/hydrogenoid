@@ -67,6 +67,11 @@ object NativeBridge {
     ): Int
     @JvmStatic external fun nRenderProgress(handle: Long): Float
     @JvmStatic external fun nCancelRender(handle: Long)
+
+    /** [out] : voix volées, commandes perdues, MIDI perdus, notes perdues, xruns, crête CPU ‰, tampon, journal perdu. */
+    @JvmStatic external fun nStats(handle: Long, out: LongArray)
+    /** Prochain message du moteur « niveau\tétiquette\ttexte », ou null. */
+    @JvmStatic external fun nPollLog(): String?
 }
 
 /** Chargement de la bibliothèque native, différent sur Android et sur PC. */

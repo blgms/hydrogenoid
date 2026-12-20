@@ -35,4 +35,7 @@ private:
     bool failed_ = false;
 };
 
+// Writes a small text file (UTF-8 path, also on Windows).
+bool writeTextFile(const std::string& path, const std::string& text);
+
 } // namespace h2

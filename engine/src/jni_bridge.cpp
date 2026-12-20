@@ -7,8 +7,11 @@
 #include <string>
 #include <vector>
 
+#include <set>
+
 #include "audio_device.h"
 #include "engine.h"
+#include "log.h"
 
 using namespace h2;
 
@@ -30,6 +33,52 @@ struct SongBuilder {
 };
 
 Handle* H(jlong h) { return reinterpret_cast<Handle*>(h); }
+
+// UTF-8 -> Java string. NewStringUTF expects "modified UTF-8" and aborts (CheckJNI)
+// on 4-byte sequences such as emoji in file or device names: decode by hand.
+jstring javaString(JNIEnv* env, const std::string& utf8) {
+    std::u16string out;
+    out.reserve(utf8.size());
+    const size_t n = utf8.size();
+    size_t i = 0;
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(utf8[i]);
+        uint32_t cp = 0xFFFD;
+        size_t len = 1;
+        if (c < 0x80) {
+            cp = c;
+        } else if ((c >> 5) == 0x6 && i + 1 < n) {
+            cp = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu);
+            len = 2;
+        } else if ((c >> 4) == 0xE && i + 2 < n) {
+            cp = ((c & 0x0Fu) << 12) | ((static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu) << 6) |
+                 (static_cast<unsigned char>(utf8[i + 2]) & 0x3Fu);
+            len = 3;
+        } else if ((c >> 3) == 0x1E && i + 3 < n) {
+            cp = ((c & 0x07u) << 18) | ((static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu) << 12) |
+                 ((static_cast<unsigned char>(utf8[i + 2]) & 0x3Fu) << 6) | (static_cast<unsigned char>(utf8[i + 3]) & 0x3Fu);
+            len = 4;
+        }
+        if (cp >= 0x10000 && cp <= 0x10FFFF) {
+            cp -= 0x10000;
+            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
+            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
+        } else {
+            out.push_back(static_cast<char16_t>(cp > 0xFFFF ? 0xFFFD : cp));
+        }
+        i += len;
+    }
+    return env->NewString(reinterpret_cast<const jchar*>(out.data()), static_cast<jsize>(out.size()));
+}
+
+const char* loadErrorText(SampleLoadError e) {
+    switch (e) {
+    case SampleLoadError::NotFound: return "fichier introuvable";
+    case SampleLoadError::UnsupportedFormat: return "format non pris en charge";
+    case SampleLoadError::DecodeFailed: return "décodage impossible";
+    default: return "erreur";
+    }
+}
 
 std::string toString(JNIEnv* env, jstring s) {
     if (s == nullptr) return {};
@@ -112,12 +161,14 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 3; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 4; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
     h->engine = std::make_unique<Engine>(sampleRate);
     h->bufferFrames = bufferFrames;
+    H2_LOGI("moteur", "Moteur créé : %d Hz, tampon demandé %d trames%s", h->engine->sampleRate(), bufferFrames,
+            bufferFrames <= 0 ? " (automatique)" : "");
     return reinterpret_cast<jlong>(h);
 }
 
@@ -144,7 +195,7 @@ JNI_FN(void, nStopAudio)(JNIEnv*, jclass, jlong handle) {
 JNI_FN(jstring, nAudioDescription)(JNIEnv* env, jclass, jlong handle) {
     Handle* h = H(handle);
     const std::string d = h->device ? h->device->description() : std::string("aucune sortie audio");
-    return env->NewStringUTF(d.c_str());
+    return javaString(env, d);
 }
 
 JNI_FN(jint, nSampleRate)(JNIEnv*, jclass, jlong handle) { return H(handle)->engine->sampleRate(); }
@@ -198,7 +249,11 @@ JNI_FN(jint, nKitAddLayer)(JNIEnv* env, jclass, jlong builder, jint instrument, 
     if (static_cast<int>(comp.layers.size()) >= kMaxLayers) return -1;
     SampleLoadError error = SampleLoadError::None;
     Layer layer;
-    layer.sample = b->cache->get(toString(env, path), &error);
+    const std::string file = toString(env, path);
+    layer.sample = b->cache->get(file, &error);
+    if (error != SampleLoadError::None) {
+        H2_LOGW("kit", "Échantillon ignoré (%s) : %s", loadErrorText(error), file.c_str());
+    }
     layer.minVelocity = minVelocity;
     layer.maxVelocity = maxVelocity;
     layer.gain = gain;
@@ -209,6 +264,25 @@ JNI_FN(jint, nKitAddLayer)(JNIEnv* env, jclass, jlong builder, jint instrument, 
 
 JNI_FN(void, nKitCommit)(JNIEnv*, jclass, jlong handle, jlong builder) {
     auto* b = reinterpret_cast<KitBuilder*>(builder);
+    // Summary for the session log: decoded samples and the memory they use.
+    std::set<const Sample*> unique;
+    int layers = 0, silent = 0;
+    double bytes = 0.0;
+    for (const auto& inst : b->kit->instruments) {
+        for (const auto& comp : inst.components) {
+            for (const auto& layer : comp.layers) {
+                ++layers;
+                if (layer.sample == nullptr) {
+                    ++silent;
+                } else if (unique.insert(layer.sample.get()).second) {
+                    bytes += static_cast<double>(layer.sample->frames) * (layer.sample->isStereo() ? 2 : 1) * sizeof(float);
+                }
+            }
+        }
+    }
+    H2_LOGI("kit", "Kit transmis au moteur : %d instruments, %d couches, %d échantillons décodés (%.1f Mo)%s",
+            static_cast<int>(b->kit->instruments.size()), layers, static_cast<int>(unique.size()), bytes / 1048576.0,
+            silent > 0 ? ", couches muettes : voir avertissements" : "");
     H(handle)->engine->commitKit(b->kit);
     delete b;
 }
@@ -384,6 +458,28 @@ JNI_FN(jint, nRender)(JNIEnv* env, jclass, jlong handle, jstring path, jint samp
     o.includeMetronome = includeMetronome == JNI_TRUE;
     o.stemsDir = toString(env, stemsDir);
     return H(handle)->engine->renderToFile(o);
+}
+
+// ---- Diagnostics ---------------------------------------------------------------------
+
+// out: [voicesStolen, commandsDropped, midiDropped, notesDropped, xruns (-1 = unknown),
+//       peak CPU load (per mille, since the previous call), buffer frames, log messages dropped]
+JNI_FN(void, nStats)(JNIEnv* env, jclass, jlong handle, jlongArray out) {
+    Handle* h = H(handle);
+    const EngineStats st = h->engine->stats();
+    const jlong values[8] = {st.voicesStolen, st.commandsDropped, st.midiDropped, st.notesDropped,
+                             h->device ? h->device->xrunCount() : -1,
+                             static_cast<jlong>(std::lround(st.peakCpuLoad * 1000.0f)),
+                             h->device ? h->device->bufferFrames() : 0, droppedLogMessages()};
+    env->SetLongArrayRegion(out, 0, std::min<jsize>(8, env->GetArrayLength(out)), values);
+}
+
+// Next engine message as "level<TAB>tag<TAB>text" (level 0..3), or null.
+JNI_FN(jstring, nPollLog)(JNIEnv* env, jclass) {
+    int level = 0;
+    std::string tag, message;
+    if (!popLogMessage(level, tag, message)) return nullptr;
+    return javaString(env, std::to_string(level) + "\t" + tag + "\t" + message);
 }
 
 JNI_FN(jfloat, nRenderProgress)(JNIEnv*, jclass, jlong handle) { return H(handle)->engine->renderProgress(); }

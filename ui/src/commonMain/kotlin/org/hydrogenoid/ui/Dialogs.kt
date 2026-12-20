@@ -1,11 +1,14 @@
 package org.hydrogenoid.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -14,19 +17,27 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.hydrogenoid.core.HydrogenoidVersion
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.AppState
-import org.hydrogenoid.core.engine.ExportFormat
+import org.hydrogenoid.core.app.ExportSettings
+import org.hydrogenoid.core.app.MidiMonitor
+import org.hydrogenoid.core.app.MidiMonitorState
+import org.hydrogenoid.core.app.RecorderNames
 import org.hydrogenoid.core.format.NoteKey
 import org.hydrogenoid.core.model.PlaybackMode
 import kotlin.math.roundToInt
@@ -175,6 +186,7 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
     var settings by remember { mutableStateOf(state.exportSettings) }
     var stems by remember { mutableStateOf(false) }
     val mode = state.song.mode
+    val shortName = RecorderNames.shortName(state.song.name)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Exporter l'audio (WAV stéréo)") },
@@ -195,15 +207,15 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Fréquence", Modifier.weight(1f))
-                    Dropdown(settings.sampleRate, listOf(44100, 48000, 96000), { "${it / 1000.0} kHz".replace(".0 ", " ") }, { settings = settings.copy(sampleRate = it) })
+                    Dropdown(
+                        settings.sampleRate, ExportSettings.SAMPLE_RATES,
+                        { if (it == 44100) "44,1 kHz" else "${it / 1000} kHz" },
+                        { settings = settings.copy(sampleRate = it) },
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Format", Modifier.weight(1f))
-                    Dropdown(
-                        settings.format, ExportFormat.entries,
-                        { when (it) { ExportFormat.PCM16 -> "16 bits"; ExportFormat.PCM24 -> "24 bits"; ExportFormat.FLOAT32 -> "32 bits flottant" } },
-                        { settings = settings.copy(format = it) },
-                    )
+                    Text("16 bits (PCM)", fontSize = 14.sp, color = H2Colors.textDim)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (mode == PlaybackMode.SONG) "Répétitions" else "Boucles", Modifier.weight(1f))
@@ -212,9 +224,14 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
                 LabeledSlider("Traîne après la fin", settings.tailSeconds, { settings = settings.copy(tailSeconds = (it * 2).roundToInt() / 2f) }, 0f..10f, { if (it == 0f) "aucune (coupe nette)" else "$it s" })
                 LabeledSwitch("Inclure le métronome", settings.includeMetronome, { settings = settings.copy(includeMetronome = it) })
                 LabeledSwitch("Aussi une piste par instrument", stems, { stems = it })
+                Text("Nom proposé : $shortName.wav (8 caractères au plus, lisible par le DP-008EX).", fontSize = 12.sp)
+                if (settings.sampleRate != 44100) {
+                    Text("À 48 kHz, le DP-008EX ne verra pas ce fichier à l'import : il n'importe que du 44,1 kHz.", fontSize = 12.sp, color = H2Colors.red)
+                }
                 Text(
-                    "Astuce enregistreur multipiste : choisissez la fréquence de votre projet (souvent 44,1 ou 48 kHz) " +
-                        "et 24 bits, puis copiez le WAV sur la carte SD et importez-le sur deux pistes.",
+                    "TASCAM DP-008EX : pour importer le WAV sur deux pistes, branchez l'enregistreur en USB (mode MULTI TRACK), " +
+                        "copiez le fichier dans le dossier WAVE de la carte SD, puis utilisez l'import de piste (IMPORT TRACK) " +
+                        "vers deux pistes vides. Si vous enregistrez par les entrées A et B, ces réglages n'ont pas d'importance.",
                     fontSize = 12.sp, color = H2Colors.textDim,
                 )
             }
@@ -252,26 +269,27 @@ fun SongInfoDialog(controller: AppController, state: AppState, onDismiss: () -> 
 }
 
 @Composable
-fun MidiDialog(controller: AppController, state: AppState, onDismiss: () -> Unit) {
+fun MidiDialog(controller: AppController, state: AppState, onDialog: (AppDialog) -> Unit, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { controller.refreshMidiInputs() }
     val cfg = state.midiSettings
+    val monitor by controller.midiMonitor.collectAsState()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("MIDI et synchronisation") },
+        title = { Text("MIDI et DR-101") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Entrée MIDI", fontWeight = FontWeight.Bold)
                 if (state.midiInputs.isEmpty()) {
                     Text(
-                        "Aucune entrée MIDI détectée. Branchez la DR-101 en USB-C (adaptateur OTG sur téléphone), " +
-                            "puis touchez « Actualiser ».",
+                        "Aucune entrée MIDI détectée. Branchez la DR-101 en USB-C (adaptateur OTG sur téléphone) : " +
+                            "elle est connectée automatiquement.",
                         fontSize = 13.sp,
                     )
                 }
                 for (d in state.midiInputs) {
                     val connected = state.midiConnected == d.name
-                    ClickableRow(d.name, if (connected) "connectée" else d.manufacturer, selected = connected) {
+                    ClickableRow(d.name, if (connected) "connectée — touchez pour déconnecter" else d.manufacturer.ifBlank { "touchez pour connecter" }, selected = connected) {
                         if (connected) controller.disconnectMidi() else controller.connectMidi(d.id)
                     }
                 }
@@ -279,20 +297,33 @@ fun MidiDialog(controller: AppController, state: AppState, onDismiss: () -> Unit
                     ToggleButton("Actualiser", false, controller::refreshMidiInputs)
                     if (state.midiConnected != null) ToggleButton("Déconnecter", false, controller::disconnectMidi)
                 }
-                state.lastMidiNote?.let { Text("Dernière note reçue : $it", fontSize = 12.sp, color = H2Colors.highlight) }
+                LabeledSwitch("Connecter la DR-101 dès son branchement", state.midiAutoConnect, controller::setMidiAutoConnect)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Canal", Modifier.weight(1f))
                     Dropdown(cfg.channel, (-1..15).toList(), { if (it < 0) "Tous" else "${it + 1}" }, { controller.setMidiSettings(cfg.copy(channel = it)) })
                 }
+
+                HorizontalDivider()
+                Text("Pads de la DR-101", fontWeight = FontWeight.Bold)
+                Text(
+                    if (state.padMap.enabled) "Chaque pad de la DR-101 joue le pad de l'écran à la même place (${state.padMap.learnedCount}/16 appris)."
+                    else "Les pads jouent l'instrument dont la note MIDI correspond (comme Hydrogen). Apprenez les 16 pads pour qu'ils suivent l'écran Pads et pour leur donner des actions (lecture, enregistrement…).",
+                    fontSize = 12.sp, color = H2Colors.textDim,
+                )
+                ToggleButton("Régler les pads…", false, { onDialog(AppDialog.PAD_MAP) })
+
+                HorizontalDivider()
+                Text("Moniteur MIDI", fontWeight = FontWeight.Bold)
+                MidiMonitorView(monitor, onClear = controller::clearMidiMonitor)
+
                 HorizontalDivider()
                 Text("Synchronisation (horloge MIDI)", fontWeight = FontWeight.Bold)
                 LabeledSwitch("Suivre le tempo de l'horloge MIDI", cfg.clockSync, { controller.setMidiSettings(cfg.copy(clockSync = it)) })
                 LabeledSwitch("Suivre Start / Stop / position", cfg.transportFollow, { controller.setMidiSettings(cfg.copy(transportFollow = it)) })
                 LabeledSlider("Décalage", cfg.syncOffsetMs, { controller.setMidiSettings(cfg.copy(syncOffsetMs = it.roundToInt().toFloat())) }, -100f..100f, { "${it.roundToInt()} ms" })
                 Text(
-                    "La DR-101 envoie ses pads en MIDI par USB-C mais n'a pas d'entrée MIDI : Hydrogenoid peut la suivre " +
-                        "(si elle émet une horloge) ou être joué par ses pads, pas la piloter. Les pads sont associés " +
-                        "aux instruments par leur note MIDI (onglet Kit › Apprendre).",
+                    "La DR-101 n'a pas d'entrée MIDI et son manuel ne mentionne pas d'horloge : lancez un rythme sur la DR-101 " +
+                        "et regardez la ligne « Horloge » du moniteur pour savoir si elle en envoie une.",
                     fontSize = 12.sp, color = H2Colors.textDim,
                 )
                 HorizontalDivider()
@@ -300,6 +331,34 @@ fun MidiDialog(controller: AppController, state: AppState, onDismiss: () -> Unit
             }
         },
     )
+}
+
+/** Ce que reçoit l'appli : notes, horloge, messages de transport. */
+@Composable
+fun MidiMonitorView(m: MidiMonitorState, onClear: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            "Notes reçues : ${m.notes}" + if (m.distinctNotes.isNotEmpty()) " (notes ${m.distinctNotes.joinToString()} ; canal ${m.channels.joinToString()})" else "",
+            fontSize = 12.sp,
+        )
+        val clock = when {
+            m.clockRunning -> "reçue" + (m.clockBpm?.let { ", environ ${MidiMonitor.formatBpm(it)} BPM" } ?: ", mesure du tempo…")
+            m.clockPulses > 0 -> "reçue puis arrêtée (${m.clockPulses} impulsions" + (m.clockBpm?.let { ", ${MidiMonitor.formatBpm(it)} BPM" } ?: "") + ")"
+            else -> "aucune reçue"
+        }
+        Text("Horloge : $clock", fontSize = 12.sp, color = if (m.clockRunning) H2Colors.green else H2Colors.text)
+        Text("Start / Stop / position : ${m.startStop} — autres messages : ${m.other}", fontSize = 12.sp)
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(Color(20, 24, 30)).padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            if (m.events.isEmpty()) Text("Frappez un pad de la DR-101…", fontSize = 11.sp, color = H2Colors.textDim, fontFamily = FontFamily.Monospace)
+            for (e in m.events.take(8)) {
+                Text(e.text, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        ToggleButton("Effacer le moniteur", false, onClear)
+    }
 }
 
 @Composable

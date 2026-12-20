@@ -1,0 +1,44 @@
+<?xml version='1.0' encoding='UTF-8'?><drumkit_list>
+<drumkit>
+<name>Audiophob</name>
+<url>http://hydro.smoors.de/Audiophob.h2drumkit</url>
+<info>Cheap sounds from freesound.org with no copyright</info>
+<author>soundcloud.com/audiophobdubstep</author>
+<license>This work is licensed under the Creative Commons 0 License.</license>
+</drumkit>
+
+<drumkit>
+                <name>belofilms.com - AC-Guitar-Strums (flac)</name>
+                <url>http://hydro.smoors.de/belofilms_GuitarStrums.h2drumkit</url>
+                <info>
+                &lt;!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd">
+                &lt;html>&lt;head>&lt;meta name="qrichtext" content="1" />&lt;style type="text/css">
+                p, li { white-space: pre-wrap; }
+                &lt;/style>&lt;/head>&lt;body style=" font-family:'Lucida Grande'; font-size:10pt; font-weight:400; font-style:normal;">
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">Part of &amp;quot;the one man movie proyect&amp;quot;, please visit www.belofilms.com  for more info.&lt;/p>
+                &lt;p style="-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">Made with my own samples, 4 layers - 96khz - 24bit - Stereo&lt;/p>
+                &lt;p style="-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">*Feel free to use it for commercial music, as long as you give the proper noticeable credit: Gabriel Verdugo Soto (www.belofilms.com)&lt;/p>
+                &lt;p style="-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">******* Please read the drumkit guidelines up and below *******&lt;/p>
+                &lt;p style="-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">Order example: Gminor / F2&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">Gminor: Chord name.&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">/: Slide up (/), down (\) or no slide ().&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">F2: Major key and position inside that scale.&lt;/p>
+                &lt;p style="-qt-paragraph-type:empty; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">&lt;/p>
+                &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;">**If you want to have scales different than C you have to rearranged the order of the instruments according to the major keys information available in each instrument.&lt;/p>&lt;/body>&lt;/html></info>
+                <author>Gabriel Verdugo Soto (belo@belofilms.com)</author>
+		<license>CC-BY 3.0 Unported</license>
+</drumkit>
+
+<drumkit><name>Boss DR-110 (sf)</name><url>http://prdownloads.sf.net/hydrogen/Boss_DR-110.h2drumkit</url><info>A compact programmable drum machine, DR-110 is one of the last fully-analog computer-controlled boxes made by Roland/Boss. It's ever-fresh sounds lie somewhere between TR-808 and TR-606.</info><author>Artemiy Pavlov</author><license></license></drumkit>
+
+<pattern>
+		<name>JazzRockFast</name>
+		<author>Benoit Rouits</author>
+		<license>Public Domain</license>
+		<url>http://hydro.smoors.de/songs_pattern/Patterns/unknown/JazzRockFast.h2pattern</url>
+	</pattern>
+</drumkit_list>

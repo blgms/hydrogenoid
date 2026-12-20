@@ -78,7 +78,7 @@ class EngineIntegrationTest {
 
     @Test
     fun nativeLibraryAnswers() {
-        assertEquals(3, NativeBridge.nVersion())
+        assertEquals(4, NativeBridge.nVersion())
     }
 
     @Test

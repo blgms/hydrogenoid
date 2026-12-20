@@ -11,18 +11,19 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (testé pour un Redmi Note 10 5G, Android 13)
 
-1. Copiez `Hydrogenoid-0.3.0.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.4.0.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
 3. Lancez **Hydrogenoid**. Au premier lancement, les kits GMRockKit et TR808 sont installés.
 
 Les mises à jour s'installent par-dessus (même signature) : vos chansons sont conservées.
+L'application n'utilise Internet que pour les **kits en ligne** (§ 7), quand vous les demandez.
 
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.3.0-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.4.0-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -33,7 +34,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.3.0-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.4.0-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -44,7 +45,7 @@ Décompressez `Hydrogenoid-0.3.0-windows-x64.zip`, puis double-cliquez sur
 
 | Bouton | Rôle |
 |---|---|
-| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI |
+| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, journal de session |
 | ■ | Arrêt et retour au début |
 | ▶ / ❚❚ | Lecture / pause |
 | ● | Enregistrement en direct (pads, contrôleur MIDI) |
@@ -98,8 +99,11 @@ Onglet **Chanson** : chaque ligne est un pattern, chaque colonne une mesure.
 
 ## 5. Pads et enregistrement en direct
 
-Onglet **Pads** : 16 pads comme sur la DR-101 (le pad 1 en bas à gauche). La force dépend de
-l'endroit où vous frappez (haut = fort, bas = doux) ou d'une **vélocité fixe**.
+Onglet **Pads** : 16 pads numérotés comme sur la DR-101 (le pad 1 en bas à gauche). La force
+dépend de l'endroit où vous frappez (haut = fort, bas = doux) ou d'une **vélocité fixe**. Avec
+plus de 16 instruments (GMRockKit en a 18), les boutons **1–16 / 17–18** changent de page ; la
+DR-101 joue la page affichée. Le bouton **DR-101** (vert quand elle est branchée) ouvre le
+réglage de ses pads (§ 9). Chaque frappe reçue de la DR-101 fait clignoter le pad à l'écran.
 
 Pour enregistrer : mettez en lecture (mode Pattern), activez ● puis jouez ; les frappes sont
 calées sur la grille choisie dans l'éditeur de pattern. Toute la prise s'annule en une fois (↶).
@@ -132,6 +136,12 @@ Onglet **Kit** :
 - **Charger** remplace les sons de la chanson ; les notes sont gardées (le 1er instrument du
   nouveau kit reprend les notes du 1er de l'ancien, etc.).
 - **Exporter** crée un `.h2drumkit` réutilisable dans Hydrogen.
+- **Kits en ligne d'hydrogen-music.org…** (aussi dans le menu ☰) : la liste des kits publiés
+  par le projet Hydrogen (une cinquantaine : acoustiques, boîtes à rythmes Roland/Boss, électro…),
+  avec taille, auteur, licence et recherche. **Télécharger et installer** récupère le kit, vérifie
+  son empreinte (SHA-256 publiée par Hydrogen) puis l'installe ; **Charger** le met dans la
+  chanson. Au-delà de 50 Mo, une confirmation est demandée (préférez le Wi-Fi). La liste reste
+  consultable hors connexion (dernière liste téléchargée).
 - **Instrument** : note MIDI (+ Apprendre), gain, hauteur, sensibilité à la vélocité, stop note,
   groupe d'étouffement (charleston ouverte/fermée), choix de l'échantillon (vélocité, tour de
   rôle, aléatoire), enveloppe ADSR, filtre passe-bas résonant, liste des couches.
@@ -156,62 +166,95 @@ elle en était.
 
 ---
 
-## 9. Utiliser la Swissonic DR-101
+## 9. Utiliser la Swissonic DR-101 comme contrôleur
 
-La DR-101 envoie le MIDI de ses pads par son port **USB-C** (elle n'a pas d'entrée MIDI :
-Hydrogenoid ne peut pas la piloter, mais peut être joué par elle et suivre son horloge).
+La DR-101 envoie ses **16 pads** en MIDI par son port **USB-C**. D'après son manuel, c'est tout
+ce qu'elle envoie : pas d'horloge, pas de Start/Stop, pas de boutons ni de potentiomètres en
+MIDI, et elle n'a pas d'entrée MIDI (Hydrogenoid ne peut pas la piloter). Ses pads deviennent
+donc ceux d'Hydrogenoid : ils jouent les sons de l'appli et peuvent la piloter.
 
-1. **Branchement** : sur le téléphone, câble USB-C ↔ USB-C (ou adaptateur OTG) ; sur PC, câble
-   USB. Alimentez la DR-101 par piles si le téléphone ne la fournit pas assez.
-2. Menu ☰ › **MIDI et synchronisation…** : touchez la DR-101 dans la liste.
-3. Frappez un pad : la note reçue s'affiche (« Dernière note reçue »).
-4. **Associer les pads aux instruments** : onglet Kit › Instrument › **Apprendre**, puis frappez
-   le pad voulu. Vous pouvez aussi régler la note de chaque pad sur la DR-101 (menu *User Map*)
-   pour suivre la norme General MIDI (36 = grosse caisse, 38 = caisse claire, 42 = charleston
-   fermée…), déjà utilisée par les kits fournis.
-5. Canal : laissez « Tous », ou choisissez celui réglé sur la DR-101 (*MIDI Out CH*).
-6. **Synchro** : activez « Suivre le tempo de l'horloge MIDI » et « Suivre Start/Stop » ;
-   si la DR-101 émet une horloge, Hydrogenoid démarre avec elle et prend son tempo (⏱ s'affiche
-   à côté de la position). Le manuel de la DR-101 ne le précise pas : à essayer. Le réglage
-   **Décalage** compense un léger retard entre les deux machines.
+**Brancher** : téléphone ↔ DR-101 par un câble USB-C ↔ USB-C (ou un adaptateur OTG) ; PC : câble
+USB. La DR-101 est **connectée automatiquement** (message « DR-101 connectée », bouton DR-101 vert
+dans l'onglet Pads) ; au débranchement, l'appli le signale. Si la DR-101 ne s'allume pas ou se
+déconnecte toute seule, mettez-lui des piles (4 × AA) : le téléphone l'alimente mal en OTG.
+
+**Sans réglage**, chaque pad joue l'instrument dont la note MIDI correspond, comme dans Hydrogen
+(les kits fournis suivent la norme General MIDI : 36 grosse caisse, 38 caisse claire, 42
+charleston fermée…).
+
+**Pads appris (conseillé)** : menu ☰ › **Pads de la DR-101…** (ou bouton DR-101 de l'onglet Pads)
+› **Apprendre les 16 pads**, puis frappez sur la DR-101 les pads 1 à 16, dans l'ordre indiqué par
+le pad allumé (1 = en bas à gauche). Ensuite, chaque pad de la DR-101 joue le pad de l'écran de
+même numéro, quel que soit le réglage « MIDI Out Map » de la DR-101. Vous entendez le son à chaque
+pad appris ; **Passer**, **Précédent**, **Terminer** et **Annuler** guident l'apprentissage.
+
+**Piloter l'appli depuis la DR-101** : dans **Pads de la DR-101…**, touchez un pad et choisissez
+son action : Lecture / pause, Arrêt, Enregistrement (lance aussi la lecture), Tap tempo,
+Métronome, Pattern suivant, Pattern précédent. Le pad affiche alors l'action, aussi sur l'écran
+Pads. Exemple pour enregistrer des prises sans toucher le téléphone : pad 13 = Enregistrement,
+pad 16 = Lecture / pause.
+
+**MIDI et DR-101…** (menu ☰) : liste des entrées, connexion automatique, canal (laissez « Tous »),
+et **moniteur MIDI** : chaque message reçu, le nombre de notes, et la ligne **Horloge**. Lancez un
+rythme sur la DR-101 : si « Horloge : aucune reçue » reste affiché, elle n'émet pas d'horloge et
+la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un autre appareil MIDI.
 
 ---
 
-## 10. Sortir une piste stéréo vers l'enregistreur multipiste
+## 10. Sortir une piste stéréo vers l'enregistreur (TASCAM DP-008EX)
 
-### A. Par fichier WAV (recommandé pour les prises définitives)
+### A. En direct par les entrées A et B (le plus simple)
+
+- **Câble** : mini-jack stéréo 3,5 mm (prise casque du téléphone, ou sortie du PC) → deux jacks
+  mono 6,35 mm : gauche dans **INPUT A**, droite dans **INPUT B** (entrées jack ligne,
+  −10 dBV nominal). Sélecteur MIC/LINE–GUITAR de l'entrée A sur **MIC/LINE**.
+- Sur le DP-008EX, prenez les entrées externes (pas les micros intégrés), affectez A → piste 1 et
+  B → piste 2 (deux pistes en même temps au maximum), puis panoramique piste 1 à gauche, piste 2
+  à droite.
+- Volume du téléphone vers 70–80 %, gain des entrées pour des crêtes vers −12 dBFS ; gardez le
+  **limiteur** du maître actif.
+- Mode avion / Ne pas déranger pour éviter les bruits de notification ; l'écran reste allumé
+  pendant la lecture (MIUI arrête les applis en arrière-plan : laissez Hydrogenoid au premier plan).
+- Pour caler la prise sur un projet existant, lancez la lecture en même temps que l'enregistrement,
+  ou enregistrez un compte au métronome sur une piste à part.
+
+### B. Par fichier WAV (prise sans câble ni souffle)
 
 1. Menu ☰ › **Exporter l'audio (WAV)…**
    - mode **Chanson** : toute la séquence ; mode **Pattern** : le pattern répété N fois ;
-   - **Fréquence** et **format** : ceux du projet de l'enregistreur (souvent 44,1 kHz ou
-     48 kHz, 24 bits ; 16 bits pour les appareils plus anciens) ;
-   - **Traîne** : durée gardée après la fin pour les résonances (0 = coupe pile sur la mesure,
-     pratique pour caler des boucles) ;
-   - **Aussi une piste par instrument** : un WAV par instrument en plus, pour mixer la batterie
-     sur plusieurs pistes de l'enregistreur.
-2. Choisissez où enregistrer (sur Android : n'importe quel dossier, carte SD comprise).
-3. Copiez le fichier sur la carte SD de l'enregistreur et importez-le sur deux pistes (L/R)
-   ou sur une piste stéréo. Le fichier commence exactement au premier temps : calez-le au début
-   d'une mesure du projet.
+   - **Fréquence** : **44,1 kHz** (par défaut) ou 48 kHz ; **16 bits**. Le DP-008EX n'importe
+     que du **44,1 kHz / 16 bits** : gardez 44,1 kHz pour lui ;
+   - **Traîne** : durée gardée après la fin pour les résonances (0 = coupe pile sur la mesure) ;
+   - **Aussi une piste par instrument** : un WAV par instrument en plus (noms courts du type
+     `01KICK.WAV`, avec `PISTES.TXT` qui donne l'instrument de chaque fichier).
+2. Le nom proposé fait **8 caractères au plus** (ex. `DEMOHYDR.wav`) : le DP-008EX ignore les
+   noms plus longs ou accentués.
+3. Branchez le DP-008EX au PC en USB (en mode MULTI TRACK), copiez le fichier dans le dossier
+   **WAVE** de sa carte SD, débranchez proprement, puis utilisez sa fonction d'**import de piste**
+   (IMPORT TRACK) vers **deux pistes vides** (un fichier stéréo occupe une paire de pistes). Le
+   fichier commence exactement au premier temps et se place au début du morceau.
 
 Sur PC, la même chose en ligne de commande :
-`Hydrogenoid --render chanson.h2song batterie.wav --rate 48000 --bits 24 --tail 3`.
-
-### B. En direct (répétitions, jeu live)
-
-- **Téléphone** : prise casque 3,5 mm du Redmi → câble « mini-jack stéréo vers 2 jacks
-  6,35 mm » → deux entrées ligne de l'enregistreur (gauche/droite, panoramique L/R).
-- Volume du téléphone vers 80 %, réglez le gain des entrées de l'enregistreur pour des crêtes
-  vers −12 dBFS ; gardez le **limiteur** du maître actif.
-- Activez le mode avion / Ne pas déranger pour éviter les bruits de notification.
-- L'écran reste allumé pendant la lecture (MIUI arrête les applis en arrière-plan : laissez
-  Hydrogenoid au premier plan pendant une prise).
-- Pour caler une prise sur un projet existant, lancez la lecture en même temps que
-  l'enregistrement (ou enregistrez un compte avec le métronome sur une piste à part).
+`Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut).
 
 ---
 
-## 11. Limites connues de la version 0.3.0
+## 11. Journal de session (pour signaler un problème)
+
+Hydrogenoid tient un **journal** de chaque session : démarrage (téléphone, version d'Android,
+sortie audio), branchements de la DR-101 et notes reçues, chansons ouvertes et enregistrées,
+exports, téléchargements de kits, erreurs, décrochages audio, et plantages éventuels.
+
+- Menu ☰ › **Journal de session…** : les dernières lignes (filtre « Problèmes seulement »).
+- **Journal détaillé** : consigne chaque note MIDI reçue (utile pour un souci avec la DR-101).
+- **Exporter…** : enregistre les 10 dernières sessions dans un fichier texte, à envoyer pour
+  analyse. Les 15 dernières sessions sont gardées sur l'appareil, rien n'est envoyé tout seul.
+- Fichiers sur PC : `~/.local/share/hydrogenoid/logs` (Linux), `%APPDATA%\Hydrogenoid\logs`
+  (Windows).
+
+---
+
+## 12. Limites connues de la version 0.4.0
 
 - Pas encore d'éditeur d'échantillons (bouclage, enveloppes, Rubber Band d'Hydrogen) : ces
   réglages sont conservés dans les fichiers mais pas appliqués.
@@ -220,4 +263,9 @@ Sur PC, la même chose en ligne de commande :
 - Les composants multiples par instrument (Hydrogen 1.x) sont joués ensemble avec leurs volumes ;
   ces volumes ne sont pas encore réglables dans l'interface.
 - Android : pas de lecture garantie écran éteint ou appli en arrière-plan.
+- DR-101 : ses boutons et potentiomètres (tempo, volume, Start/Stop) n'envoient pas de MIDI ; seuls
+  ses pads pilotent l'appli. Non testé avec l'appareil réel (le moniteur MIDI et le journal
+  permettent de vérifier ce qu'elle envoie).
+- Kits en ligne : la liste et certains kits sont servis en HTTP non chiffré (le site d'Hydrogen
+  n'a pas de certificat HTTPS valide) ; l'empreinte publiée vérifie que le fichier est intact.
 - Le swing n'est pas plafonné comme dans Hydrogen (qui le sature aux tempos lents).

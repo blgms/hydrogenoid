@@ -40,11 +40,11 @@ import org.hydrogenoid.core.model.SampleSelection
 import kotlin.math.roundToInt
 
 @Composable
-fun KitScreen(controller: AppController, state: AppState, modifier: Modifier = Modifier) {
+fun KitScreen(controller: AppController, state: AppState, modifier: Modifier = Modifier, onDialog: (AppDialog) -> Unit = {}) {
     BoxWithConstraints(modifier.background(H2Colors.window)) {
         if (maxWidth >= 760.dp) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { KitList(controller, state) }
+                Box(Modifier.weight(1f)) { KitList(controller, state, onDialog) }
                 Box(Modifier.weight(1f)) { InstrumentEditor(controller, state) }
             }
         } else {
@@ -55,7 +55,7 @@ fun KitScreen(controller: AppController, state: AppState, modifier: Modifier = M
                     ToggleButton("Instrument", showEditor, { showEditor = true })
                 }
                 Box(Modifier.weight(1f)) {
-                    if (showEditor) InstrumentEditor(controller, state) else KitList(controller, state)
+                    if (showEditor) InstrumentEditor(controller, state) else KitList(controller, state, onDialog)
                 }
             }
         }
@@ -63,7 +63,7 @@ fun KitScreen(controller: AppController, state: AppState, modifier: Modifier = M
 }
 
 @Composable
-private fun KitList(controller: AppController, state: AppState) {
+private fun KitList(controller: AppController, state: AppState, onDialog: (AppDialog) -> Unit) {
     var confirmDelete by remember { mutableStateOf<KitInfo?>(null) }
     val currentKit = state.song.instruments.firstOrNull()?.drumkitName
     FullScreenColumn {
@@ -79,6 +79,11 @@ private fun KitList(controller: AppController, state: AppState) {
                 Text("Importer .h2drumkit / .zip", color = Color.Black)
             }
             OutlinedButton(onClick = controller::promptImportKitFolder) { Text("Importer un dossier") }
+        }
+        if (controller.onlineKitsAvailable) {
+            OutlinedButton(onClick = { onDialog(AppDialog.ONLINE_KITS) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Kits en ligne d'hydrogen-music.org…")
+            }
         }
         Text(
             "Les kits d'Hydrogen (.h2drumkit) s'importent tels quels : WAV, FLAC, OGG et AIFF sont lus. " +

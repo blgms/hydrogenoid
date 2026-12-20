@@ -1,6 +1,7 @@
 package org.hydrogenoid.app
 
 import android.content.Context
+import android.hardware.usb.UsbDevice
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo as AndroidMidiInfo
 import android.media.midi.MidiManager
@@ -26,6 +27,7 @@ import org.hydrogenoid.core.app.MidiDeviceInfo
 import org.hydrogenoid.core.app.PlatformServices
 import org.hydrogenoid.core.io.FolderSource
 import org.hydrogenoid.core.io.StreamSource
+import org.hydrogenoid.core.log.Log
 import java.io.File
 
 /**
@@ -168,21 +170,52 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
             val props = info.properties
             val name = props.getString(AndroidMidiInfo.PROPERTY_NAME)
                 ?: props.getString(AndroidMidiInfo.PROPERTY_PRODUCT) ?: "MIDI ${info.id}"
-            MidiDeviceInfo(id = info.id.toString(), name = name, manufacturer = props.getString(AndroidMidiInfo.PROPERTY_MANUFACTURER) ?: "")
+            MidiDeviceInfo(
+                id = info.id.toString(), name = name,
+                manufacturer = props.getString(AndroidMidiInfo.PROPERTY_MANUFACTURER) ?: "",
+                details = describe(info),
+                virtual = info.type == AndroidMidiInfo.TYPE_VIRTUAL,
+            )
         }
 
+    /** Pour le journal : type de liaison, identifiants USB et ports (utile pour reconnaître la DR-101). */
+    private fun describe(info: AndroidMidiInfo): String {
+        val props = info.properties
+        val kind = when (info.type) {
+            AndroidMidiInfo.TYPE_USB -> "USB"
+            AndroidMidiInfo.TYPE_BLUETOOTH -> "Bluetooth"
+            AndroidMidiInfo.TYPE_VIRTUAL -> "virtuel"
+            else -> "type ${info.type}"
+        }
+        @Suppress("DEPRECATION")
+        val usb = props.getParcelable<UsbDevice>(AndroidMidiInfo.PROPERTY_USB_DEVICE)
+        val usbText = usb?.let { "USB %04x:%04x « %s » de « %s »".format(it.vendorId, it.productId, it.productName ?: "?", it.manufacturerName ?: "?") }
+        val ports = info.ports.joinToString { p -> "${if (p.type == AndroidMidiInfo.PortInfo.TYPE_OUTPUT) "sortie" else "entrée"} ${p.portNumber}${p.name?.takeIf { it.isNotBlank() }?.let { " « $it »" } ?: ""}" }
+        return listOfNotNull(kind, usbText, props.getString(AndroidMidiInfo.PROPERTY_PRODUCT)?.let { "produit « $it »" }, "ports : $ports").joinToString(", ")
+    }
+
     override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
-        val manager = midiManager ?: return false
+        val manager = midiManager ?: return false.also { Log.w("midi", "MIDI non disponible sur cet appareil") }
         val info = allDevices().firstOrNull { it.id.toString() == id } ?: return false
         manager.openDevice(info, { device ->
-            if (device == null) return@openDevice
+            if (device == null) {
+                Log.e("midi", "Android n'a pas pu ouvrir le périphérique MIDI n°$id (débranché ou occupé par une autre appli ?)")
+                return@openDevice
+            }
             synchronized(openDevices) { openDevices += device }
             // Un port de sortie du périphérique = ce que la DR-101 nous envoie.
+            var opened = 0
             for (port in 0 until info.outputPortCount) {
-                val output = device.openOutputPort(port) ?: continue
+                val output = device.openOutputPort(port)
+                if (output == null) {
+                    Log.w("midi", "Port de sortie $port du périphérique MIDI n°$id indisponible")
+                    continue
+                }
                 synchronized(openDevices) { openPorts += output }
                 output.connect(MidiParser(onMessage))
+                opened++
             }
+            Log.i("midi", "Périphérique MIDI n°$id ouvert : $opened port(s) écouté(s)")
         }, mainHandler)
         return true
     }
@@ -196,12 +229,25 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         }
     }
 
+    private var deviceCallback: MidiManager.DeviceCallback? = null
+
     /** Signale l'arrivée et le départ des périphériques (branchement USB de la DR-101). */
-    fun watchMidiDevices(onChange: () -> Unit) {
-        midiManager?.registerDeviceCallback(object : MidiManager.DeviceCallback() {
-            override fun onDeviceAdded(device: AndroidMidiInfo?) = onChange()
-            override fun onDeviceRemoved(device: AndroidMidiInfo?) = onChange()
-        }, mainHandler)
+    override fun watchMidiDevices(onChange: () -> Unit) {
+        val manager = midiManager ?: return
+        deviceCallback?.let { manager.unregisterDeviceCallback(it) }
+        val callback = object : MidiManager.DeviceCallback() {
+            override fun onDeviceAdded(device: AndroidMidiInfo?) {
+                Log.i("midi", "Périphérique MIDI branché : n°${device?.id} ${device?.properties?.getString(AndroidMidiInfo.PROPERTY_NAME) ?: ""}")
+                onChange()
+            }
+            override fun onDeviceRemoved(device: AndroidMidiInfo?) {
+                Log.i("midi", "Périphérique MIDI débranché : n°${device?.id} ${device?.properties?.getString(AndroidMidiInfo.PROPERTY_NAME) ?: ""}")
+                onChange()
+            }
+        }
+        @Suppress("DEPRECATION")
+        manager.registerDeviceCallback(callback, mainHandler)
+        deviceCallback = callback
     }
 
     override fun keepScreenOn(on: Boolean) {

@@ -9,6 +9,60 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 Rien pour l'instant.
 
+## [0.4.0] - 2026-12-20
+
+La DR-101 devient le contrôleur de l'appli, l'export suit le TASCAM DP-008EX, les kits du site
+d'Hydrogen s'installent en un geste et chaque session est journalisée.
+
+### Ajouté
+
+- **DR-101 (ou tout contrôleur MIDI) branchée = connectée** : connexion automatique au
+  branchement USB (Android et PC), signalement du débranchement, reconnexion au rebranchement ;
+  la connexion automatique se désactive dans « MIDI et DR-101 ».
+- **Pads appris** (☰ › Pads de la DR-101) : on frappe les 16 pads dans l'ordre et chacun joue
+  ensuite le pad de l'écran de même numéro, quelle que soit sa note (« MIDI Out Map » Type-1 à 6
+  ou « User Map ») ; apprentissage guidé (passer, précédent, annuler), son de chaque pad entendu.
+  Les pages 1–16 / 17–18 de l'écran Pads valent aussi pour la DR-101.
+- **Actions de pad** : Lecture / pause, Arrêt, Enregistrement (lance aussi la lecture), Tap tempo,
+  Métronome, Pattern suivant / précédent — pour piloter l'appli depuis la DR-101.
+- **Moniteur MIDI** : derniers messages reçus avec leur destination, notes et canaux vus,
+  détection et tempo de l'horloge MIDI, Start/Stop (pour vérifier ce qu'envoie la DR-101).
+- Les frappes reçues font clignoter le pad à l'écran ; témoin MIDI dans la barre de transport (PC).
+- **Kits en ligne** (Kit › Kits en ligne, ou menu ☰) : liste publiée sur hydrogen-music.org
+  (index JSON d'Hydrogen 2.0, repli sur l'ancien flux XML), recherche, taille, licence ;
+  téléchargement avec progression et annulation, contrôle de la taille et de l'empreinte SHA-256,
+  installation puis chargement ; liste gardée hors connexion. Ligne de commande :
+  `--kits-en-ligne`, `--installer-kit <nom>`.
+- **Journal de session** : un fichier par lancement (15 gardés) avec appareil, sortie audio,
+  réglages, MIDI, fichiers, exports, téléchargements, erreurs et plantages (pile d'appels) ;
+  messages du moteur natif (ouverture de la sortie audio, échantillons illisibles, export) et
+  compteurs du fil audio (décrochages, voix coupées, files pleines) ; écran « Journal de session »
+  avec filtre, journal détaillé (chaque note MIDI) et export en un fichier texte ; copie dans
+  logcat (Android) ou la console (PC, `HYDROGENOID_LOG=console`). Signale au lancement une session
+  précédente terminée brutalement.
+- Une erreur imprévue dans une tâche de fond est consignée et affichée au lieu de fermer l'appli.
+- Didacticiel pour les développeurs (`docs/didacticiel-developpeur.md`).
+
+### Modifié
+
+- **Export WAV** : 44,1 kHz (par défaut) ou 48 kHz, 16 bits — le format d'import du DP-008EX ;
+  nom de fichier proposé en 8 caractères (`DEMOHYDR.wav`) ; pistes séparées nommées `01KICK.WAV`…
+  avec un index `PISTES.TXT`. Les réglages d'export de la 0.3 sont remplacés par ces valeurs.
+  Ligne de commande : 44,1 kHz / 16 bits par défaut.
+- Les notes MIDI entrantes sont routées par l'application (pads appris, sinon note de
+  l'instrument comme Hydrogen) ; le moteur reçoit toujours l'horloge et le transport.
+- Menu : « MIDI et DR-101… », « Pads de la DR-101… », « Kits en ligne… », « Journal de session… ».
+- Android : permission Internet (kits en ligne uniquement) ; HTTP non chiffré autorisé seulement
+  vers hydrogen-music.org et hydro.smoors.de, qui n'ont pas de certificat HTTPS valide.
+- Moteur natif : version 4 (journal, compteurs, chaînes UTF-8 sûres vers Java).
+
+### Corrigé
+
+- Android : reconnexion de la DR-101 après débranchement (l'identifiant du périphérique change à
+  chaque branchement ; l'appli retrouve maintenant l'appareil par son nom).
+- PC : identifiants d'entrées MIDI stables (ils dépendaient de l'ordre des appareils).
+- Les adresses de kits contenant des espaces ou des accents sont encodées correctement.
+
 ## [0.3.0] - 2026-12-20
 
 Refonte complète : une seule base de code pour **Android et PC (Linux, Windows)**.

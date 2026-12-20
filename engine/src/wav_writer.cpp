@@ -107,6 +107,13 @@ bool WavWriter::write(const float* left, const float* right, int frames) {
     return true;
 }
 
+bool writeTextFile(const std::string& path, const std::string& text) {
+    FILE* f = openUtf8Write(path);
+    if (f == nullptr) return false;
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    return std::fclose(f) == 0 && ok;
+}
+
 bool WavWriter::close() {
     if (file_ == nullptr) return !failed_;
     if (!failed_) {

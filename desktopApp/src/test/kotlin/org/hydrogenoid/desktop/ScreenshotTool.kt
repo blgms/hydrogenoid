@@ -12,12 +12,19 @@ import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.DocumentKind
 import org.hydrogenoid.core.app.ImportSource
 import org.hydrogenoid.core.app.MidiDeviceInfo
+import org.hydrogenoid.core.app.OnlineKit
+import org.hydrogenoid.core.app.OnlineKitIndex
+import org.hydrogenoid.core.app.OnlineKitIndexParser
+import org.hydrogenoid.core.app.OnlineKitService
+import org.hydrogenoid.core.app.PadAction
 import org.hydrogenoid.core.app.PlatformServices
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.NativeAudioEngine
 import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
+import org.hydrogenoid.core.log.Log
+import org.hydrogenoid.core.log.SessionLog
 import org.hydrogenoid.ui.App
 import org.hydrogenoid.ui.AppDialog
 import org.hydrogenoid.ui.Screen
@@ -35,14 +42,27 @@ private class SilentEngine(private val inner: NativeAudioEngine) : AudioEngine b
 }
 
 private object NoPlatform : PlatformServices {
+    var receiver: ((Int, Int, Int, Long) -> Unit)? = null
     override val platformName = "Test"
     override val isMobile = false
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun openKitFolder(onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) = onDone(null)
     override fun midiInputs(): List<MidiDeviceInfo> = listOf(MidiDeviceInfo("1", "DR-101 MIDI 1", "Swissonic"))
-    override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit) = true
+    override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
+        receiver = onMessage
+        return true
+    }
     override fun closeMidiInputs() {}
+}
+
+/** Liste de kits en ligne tirée d'un extrait de l'index d'Hydrogen (pas de réseau). */
+private class SampleOnlineKits(private val text: String) : OnlineKitService {
+    override fun fetchIndex() = OnlineKitIndex(OnlineKitIndexParser.parse(text), "http://hydrogen-music.org/feeds/index.json", 0)
+    override fun cachedIndex(): OnlineKitIndex? = null
+    override fun download(kit: OnlineKit, progress: (Long, Long) -> Unit): ImportSource = error("pas de réseau")
+    override fun cancel() {}
+    override fun cleanup(source: ImportSource) {}
 }
 
 /**
@@ -61,9 +81,11 @@ class ScreenshotTool {
         val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
         val scope = CoroutineScope(SupervisorJob() + main)
         val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
+        val log = SessionLog.start(File(data, "logs"), listOf("Version : captures d'écran"))
+        val online = SampleOnlineKits(File(repo, "core/src/jvmTest/resources/online/index-sample.json").readText())
         val controller = AppController(
             SilentEngine(NativeAudioEngine(48000)), kits, FileStorage(data), NoPlatform, scope, Dispatchers.IO,
-            File(data, "autosave.h2song").absolutePath,
+            File(data, "autosave.h2song").absolutePath, onlineKitService = online, logStore = log,
         )
         runBlocking(main) { controller.start { System.nanoTime() / 1_000_000 } }
         Thread.sleep(1500)
@@ -76,6 +98,24 @@ class ScreenshotTool {
             controller.setCompressor(0, controller.state.value.song.instruments[0].compressor.copy(enabled = true))
         }
         Thread.sleep(300)
+        // DR-101 simulée : apprentissage des 16 pads (« User Map » 60 à 75), deux pads d'action, quelques frappes.
+        runBlocking(main) { controller.startPadLearn() }
+        for (pad in 0 until 16) {
+            NoPlatform.receiver?.invoke(0x99, 60 + pad, 100, System.nanoTime())
+            Thread.sleep(20)
+        }
+        Thread.sleep(300)
+        runBlocking(main) {
+            controller.setPadAction(12, PadAction.RECORD)
+            controller.setPadAction(15, PadAction.PLAY_PAUSE)
+            controller.loadOnlineKits()
+        }
+        for (note in listOf(60, 62, 61, 66)) {
+            NoPlatform.receiver?.invoke(0x99, note, 70 + note - 60, System.nanoTime())
+            Thread.sleep(30)
+        }
+        Log.w("audio", "Exemple : décrochages audio (xruns) +2 (total 2)")
+        Thread.sleep(600)
 
         data class Shot(val name: String, val wDp: Int, val hDp: Int, val screen: Screen, val dialog: AppDialog? = null)
         val shots = listOf(
@@ -88,6 +128,11 @@ class ScreenshotTool {
             Shot("phone-landscape-mixer", 873, 393, Screen.MIXER),
             Shot("phone-portrait-export", 393, 873, Screen.PATTERN, AppDialog.EXPORT_AUDIO),
             Shot("phone-portrait-midi", 393, 873, Screen.PATTERN, AppDialog.MIDI),
+            Shot("phone-portrait-padmap", 393, 873, Screen.PADS, AppDialog.PAD_MAP),
+            Shot("phone-portrait-journal", 393, 873, Screen.PATTERN, AppDialog.JOURNAL),
+            Shot("phone-portrait-online-kits", 393, 873, Screen.KIT, AppDialog.ONLINE_KITS),
+            Shot("phone-landscape-pads", 873, 393, Screen.PADS),
+            Shot("desktop-pads", 1280, 820, Screen.PADS),
             Shot("desktop-pattern", 1280, 820, Screen.PATTERN),
             Shot("desktop-mixer", 1280, 820, Screen.MIXER),
             Shot("desktop-kit", 1280, 820, Screen.KIT),
@@ -105,6 +150,7 @@ class ScreenshotTool {
             }
         }
         runBlocking(main) { controller.dispose() }
+        log.close()
         main.close()
     }
 }

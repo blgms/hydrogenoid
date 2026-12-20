@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.AppState
 import org.hydrogenoid.core.model.PlaybackMode
@@ -85,7 +87,7 @@ fun TransportBar(controller: AppController, state: AppState, compact: Boolean, o
             PositionDisplay(controller, Modifier.width(150.dp))
             IconButton2(H2Icons.Undo, "Annuler", controller::undo, enabled = state.canUndo)
             IconButton2(H2Icons.Redo, "Rétablir", controller::redo, enabled = state.canRedo)
-            MidiIndicator(state, onClick = { onDialog(AppDialog.MIDI) })
+            MidiIndicator(controller, state, onClick = { onDialog(AppDialog.MIDI) })
         }
     }
 }
@@ -177,10 +179,26 @@ private fun PositionDisplay(controller: AppController, modifier: Modifier = Modi
     }
 }
 
+/** Témoin MIDI : vert si la DR-101 est connectée, orange à chaque frappe reçue. */
 @Composable
-private fun MidiIndicator(state: AppState, onClick: () -> Unit) {
+private fun MidiIndicator(controller: AppController, state: AppState, onClick: () -> Unit) {
     val connected = state.midiConnected != null
-    IconButton2(H2Icons.Midi, "MIDI", onClick, active = connected, activeColor = H2Colors.green)
+    val flash by controller.padFlash.collectAsState()
+    var lit by remember { mutableStateOf(false) }
+    LaunchedEffect(flash?.serial) {
+        if (flash != null) {
+            lit = true
+            try {
+                delay(100)
+            } finally {
+                lit = false
+            }
+        }
+    }
+    IconButton2(
+        H2Icons.Midi, if (connected) "MIDI : ${state.midiConnected}" else "MIDI", onClick,
+        active = connected || lit, activeColor = if (lit) H2Colors.highlight else H2Colors.green,
+    )
 }
 
 @Composable
@@ -209,7 +227,10 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
             item("Importer un pattern (.h2pattern)…", controller::promptImportPattern)
             item("Exporter le pattern…", controller::exportPattern)
             HorizontalDivider()
-            item("MIDI et synchronisation…") { onDialog(AppDialog.MIDI) }
+            item("MIDI et DR-101…") { onDialog(AppDialog.MIDI) }
+            item("Pads de la DR-101…") { onDialog(AppDialog.PAD_MAP) }
+            if (controller.onlineKitsAvailable) item("Kits en ligne (hydrogen-music.org)…") { onDialog(AppDialog.ONLINE_KITS) }
+            item("Journal de session…") { onDialog(AppDialog.JOURNAL) }
             item("À propos…") { onDialog(AppDialog.ABOUT) }
         }
     }

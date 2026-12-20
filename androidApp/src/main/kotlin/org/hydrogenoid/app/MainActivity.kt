@@ -1,23 +1,35 @@
 package org.hydrogenoid.app
 
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.hydrogenoid.core.HydrogenoidVersion
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.engine.NativeAudioEngine
+import org.hydrogenoid.core.engine.NativeBridge
 import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
+import org.hydrogenoid.core.io.HttpOnlineKitService
+import org.hydrogenoid.core.log.Log
+import org.hydrogenoid.core.log.LogLevel
+import org.hydrogenoid.core.log.SessionLog
 import org.hydrogenoid.ui.App
 import java.io.File
+import java.util.Locale
 
 /**
  * Le contrôleur vit le temps du processus : rotation et retour à l'appli
@@ -26,12 +38,15 @@ import java.io.File
 object Session {
     var controller: AppController? = null
     var platform: AndroidPlatform? = null
+    var log: SessionLog? = null
 
     fun get(context: Context): Pair<AppController, AndroidPlatform> {
         controller?.let { return it to platform!! }
         val app = context.applicationContext
-        NativeLibrary.ensureLoaded { System.loadLibrary("h2engine") }
         val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val log = startLog(app, audio)
+        NativeLibrary.ensureLoaded { System.loadLibrary("h2engine") }
+        Log.i("app", "Moteur natif chargé (version ${NativeBridge.nVersion()})")
         val rate = audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
         val engine = NativeAudioEngine(rate)
         val bundled = BundledKits.install(app)
@@ -39,19 +54,62 @@ object Session {
         val storage = FileStorage(app.filesDir, app.cacheDir)
         runCatching { BundledKits.installDemos(app, File(storage.songsDir)) }
         val platform = AndroidPlatform(app)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val c = AppController(engine, kits, storage, platform, scope, Dispatchers.IO, File(app.filesDir, "autosave.h2song").absolutePath)
+        val online = HttpOnlineKitService(
+            cacheDir = File(app.filesDir, "cache"), tempDir = File(app.cacheDir, "downloads"),
+            userAgent = "Hydrogenoid/${HydrogenoidVersion.NAME} (Android)",
+        )
+        var created: AppController? = null
+        // Une erreur imprévue dans une tâche de fond est consignée au lieu de fermer l'appli.
+        val errors = CoroutineExceptionHandler { _, e -> created?.reportInternalError(e) ?: Log.e("app", "Erreur interne", e) }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + errors)
+        val c = AppController(
+            engine, kits, storage, platform, scope, Dispatchers.IO, File(app.filesDir, "autosave.h2song").absolutePath,
+            onlineKitService = online, logStore = log,
+        )
+        created = c
         c.start { SystemClock.elapsedRealtime() }
-        platform.watchMidiDevices { c.refreshMidiInputs() }
         controller = c
         this.platform = platform
         return c to platform
+    }
+
+    /** Journal de session (fichiers dans files/logs, copie dans logcat sous « Hydrogenoid »). */
+    private fun startLog(app: Context, audio: AudioManager): SessionLog {
+        this.log?.let { return it }
+        val pm = app.packageManager
+        val activityManager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+        val header = listOf(
+            "Version : Hydrogenoid ${HydrogenoidVersion.NAME} (code ${BuildConfigInfo.versionCode(app)})",
+            "Appareil : ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}), Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.SUPPORTED_ABIS.joinToString()}",
+            "Mémoire : ${memory.totalMem / 1048576} Mo, ${activityManager.memoryClass} Mo par appli",
+            "Audio : sortie ${audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)} Hz, ${audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)} trames par tampon, " +
+                "faible latence ${pm.hasSystemFeature(PackageManager.FEATURE_AUDIO_LOW_LATENCY)}, pro ${pm.hasSystemFeature(PackageManager.FEATURE_AUDIO_PRO)}",
+            "MIDI : ${pm.hasSystemFeature(PackageManager.FEATURE_MIDI)}, hôte USB (OTG) : ${pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)}",
+            "Langue : ${Locale.getDefault()}",
+        )
+        val priorities = mapOf(LogLevel.DEBUG to android.util.Log.DEBUG, LogLevel.INFO to android.util.Log.INFO, LogLevel.WARN to android.util.Log.WARN, LogLevel.ERROR to android.util.Log.ERROR)
+        val log = SessionLog.start(File(app.filesDir, "logs"), header) { level, tag, message, error ->
+            android.util.Log.println(priorities.getValue(level), "Hydrogenoid", "[$tag] $message" + (error?.let { "\n" + android.util.Log.getStackTraceString(it) } ?: ""))
+        }
+        Log.i("app", "Démarrage de Hydrogenoid ${HydrogenoidVersion.NAME} sur ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+        log.previousSession?.let { prev ->
+            when {
+                prev.endedCleanly -> {}
+                prev.lastLine.contains("arrière-plan") -> Log.i("app", "La session précédente (${prev.fileName}) a été fermée par Android pendant que l'appli était en arrière-plan")
+                else -> Log.w("app", "La session précédente (${prev.fileName}) s'est arrêtée brutalement ; dernière ligne : ${SessionLog.messageOf(prev.lastLine)}")
+            }
+        }
+        this.log = log
+        return log
     }
 
     fun release() {
         controller?.dispose()
         controller = null
         platform = null
+        log?.close()
+        log = null
     }
 }
 
@@ -64,15 +122,34 @@ class MainActivity : ComponentActivity() {
         setContent { App(controller) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        Session.controller?.onForeground()
+    }
+
     override fun onPause() {
         super.onPause()
         // Sauvegarde de sécurité si le système ferme l'appli en arrière-plan.
         Session.controller?.flushAutosave()
     }
 
+    override fun onStop() {
+        Session.controller?.onBackground()
+        super.onStop()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Log.w("app", "Le système manque de mémoire (niveau $level)")
+    }
+
     override fun onDestroy() {
         Session.platform?.detach()
-        if (isFinishing) Session.release()
+        if (isFinishing) {
+            Log.i("app", "Fermeture de l'appli par l'utilisateur")
+            Session.release()
+        }
         super.onDestroy()
     }
 }

@@ -9,6 +9,7 @@ import org.hydrogenoid.core.engine.RenderRequest
 import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.format.MidiSongConverter
 import org.hydrogenoid.core.io.FileKitRepository
+import org.hydrogenoid.core.io.HttpOnlineKitService
 import org.hydrogenoid.core.model.Note
 import org.hydrogenoid.core.model.Pattern
 import org.hydrogenoid.core.model.PlaybackMode
@@ -19,8 +20,10 @@ import java.io.File
  * Ligne de commande (sans interface) :
  *   --version
  *   --selftest                         vérifie le moteur, les kits et l'export
- *   --render <chanson.h2song> <sortie.wav> [--rate 48000] [--bits 16|24|32] [--tail 3] [--loops 1]
+ *   --render <chanson.h2song> <sortie.wav> [--rate 44100|48000] [--bits 16] [--tail 3] [--loops 1]
  *   --to-midi <chanson.h2song> <sortie.mid>
+ *   --kits-en-ligne                    liste des kits publiés sur hydrogen-music.org
+ *   --installer-kit <nom>              télécharge, vérifie et installe un de ces kits
  */
 object Cli {
     fun run(args: Array<String>): Int = try {
@@ -29,6 +32,8 @@ object Cli {
             "--selftest" -> selfTest()
             "--render" -> render(args)
             "--to-midi" -> toMidi(args)
+            "--kits-en-ligne" -> listOnlineKits()
+            "--installer-kit" -> installOnlineKit(args)
             else -> { usage(); 2 }
         }
     } catch (t: Throwable) {
@@ -42,8 +47,11 @@ object Cli {
             Hydrogenoid ${HydrogenoidVersion.NAME}
               --version
               --selftest
-              --render <chanson.h2song> <sortie.wav> [--rate 48000] [--bits 24] [--tail 3] [--loops 1]
+              --render <chanson.h2song> <sortie.wav> [--rate 44100|48000] [--bits 16] [--tail 3] [--loops 1]
+                  (défaut : 44 100 Hz, 16 bits — format d'import du TASCAM DP-008EX ; 24/32 bits possibles)
               --to-midi <chanson.h2song> <sortie.mid>
+              --kits-en-ligne
+              --installer-kit <nom du kit>
             """.trimIndent(),
         )
     }
@@ -86,11 +94,12 @@ object Cli {
         val input = File(args.getOrNull(1) ?: return 2.also { usage() })
         val output = File(args.getOrNull(2) ?: return 2.also { usage() })
         val song = H2SongFormat.parse(input.readText())
-        val rate = option(args, "--rate")?.toIntOrNull() ?: 48000
+        val rate = option(args, "--rate")?.toIntOrNull() ?: 44100
+        require(rate in 8000..192000) { "fréquence invalide : $rate" }
         val format = when (option(args, "--bits")) {
-            "16" -> ExportFormat.PCM16
+            "24" -> ExportFormat.PCM24
             "32" -> ExportFormat.FLOAT32
-            else -> ExportFormat.PCM24
+            else -> ExportFormat.PCM16
         }
         val rc = renderSong(
             song, input.absolutePath, output, rate, format,
@@ -98,6 +107,43 @@ object Cli {
         )
         if (rc == 0) println("Écrit : ${output.absolutePath} (${output.length() / 1024} Kio)") else System.err.println("Échec du rendu (code $rc)")
         return if (rc == 0) 0 else 1
+    }
+
+    private fun onlineService() = HttpOnlineKitService(
+        cacheDir = File(DesktopPaths.dataDir, "cache"), tempDir = File(DesktopPaths.dataDir, "tmp/downloads"),
+        userAgent = "Hydrogenoid/${HydrogenoidVersion.NAME} (${if (DesktopPaths.isWindows) "Windows" else "Linux"})",
+    )
+
+    private fun listOnlineKits(): Int {
+        val index = onlineService().fetchIndex()
+        println("${index.kits.size} kits (${index.source}) :")
+        for (k in index.kits) {
+            val size = if (k.sizeBytes > 0) "%.1f Mo".format(k.sizeBytes / 1048576.0) else "taille inconnue"
+            println("  ${k.name}  —  $size, ${k.author.ifBlank { "auteur inconnu" }}${if (k.sha256.isNotEmpty()) "" else " (sans empreinte)"}")
+        }
+        return 0
+    }
+
+    private fun installOnlineKit(args: Array<String>): Int {
+        val name = args.drop(1).joinToString(" ").ifBlank { return 2.also { usage() } }
+        val service = onlineService()
+        val kit = service.fetchIndex().kits.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: error("kit « $name » absent de la liste (voir --kits-en-ligne)")
+        var lastPercent = -1
+        val source = service.download(kit) { done, total ->
+            val percent = if (total > 0) (done * 100 / total).toInt() else -1
+            if (percent / 10 != lastPercent / 10) {
+                lastPercent = percent
+                println("  ${done / 1024} Kio${if (total > 0) " / ${total / 1024} Kio" else ""}")
+            }
+        }
+        try {
+            val info = kits().install(source)
+            println("Installé : ${info.name} (${info.instrumentCount} instruments) dans ${info.directory}")
+        } finally {
+            service.cleanup(source)
+        }
+        return 0
     }
 
     private fun toMidi(args: Array<String>): Int {

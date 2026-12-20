@@ -13,16 +13,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.hydrogenoid.core.HydrogenoidVersion
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.engine.NativeAudioEngine
+import org.hydrogenoid.core.engine.NativeBridge
 import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
+import org.hydrogenoid.core.io.HttpOnlineKitService
+import org.hydrogenoid.core.log.Log
+import org.hydrogenoid.core.log.LogLevel
+import org.hydrogenoid.core.log.SessionLog
 import org.hydrogenoid.ui.App
 import java.io.File
+import java.util.Locale
 import javax.swing.JOptionPane
 
 /** Dossiers de l'application sur le PC. */
@@ -69,6 +77,9 @@ object DesktopPaths {
         File(System.getenv("ProgramFiles") ?: "C:/Program Files", "Hydrogen/data/drumkits"),
     ).filter { it.isDirectory }
 
+    /** Journaux de session : ~/.local/share/hydrogenoid/logs (Linux), %APPDATA%\Hydrogenoid\logs (Windows). */
+    val logsDir: File get() = File(dataDir, "logs")
+
     fun loadNativeLibrary() {
         val name = if (isWindows) "h2engine.dll" else "libh2engine.so"
         val candidates = listOfNotNull(
@@ -84,9 +95,13 @@ fun main(args: Array<String>) {
     if (args.isNotEmpty() && args[0].startsWith("--")) {
         kotlin.system.exitProcess(Cli.run(args))
     }
+    val log = startSessionLog()
     try {
         NativeLibrary.ensureLoaded { DesktopPaths.loadNativeLibrary() }
+        Log.i("app", "Moteur natif chargé (version ${NativeBridge.nVersion()})")
     } catch (t: Throwable) {
+        Log.e("app", "Le moteur audio n'a pas pu être chargé", t)
+        log.close("moteur audio absent")
         JOptionPane.showMessageDialog(null, "Le moteur audio n'a pas pu être chargé :\n${t.message}", "Hydrogenoid", JOptionPane.ERROR_MESSAGE)
         return
     }
@@ -98,12 +113,21 @@ fun main(args: Array<String>) {
         readOnlyDirs = DesktopPaths.hydrogenKitDirs(),
         bundledDirs = DesktopPaths.bundledKitDirs(),
     )
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    var created: AppController? = null
+    // Une erreur imprévue dans une tâche de fond est consignée au lieu de fermer l'appli.
+    val errors = CoroutineExceptionHandler { _, e -> created?.reportInternalError(e) ?: Log.e("app", "Erreur interne", e) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + errors)
     val platform = DesktopPlatform()
+    val online = HttpOnlineKitService(
+        cacheDir = File(DesktopPaths.dataDir, "cache"), tempDir = File(storage.tempDir, "downloads"),
+        userAgent = "Hydrogenoid/${HydrogenoidVersion.NAME} (${if (DesktopPaths.isWindows) "Windows" else "Linux"})",
+    )
     val controller = AppController(
         engine, kits, storage, platform, scope, Dispatchers.IO,
         autosavePath = File(DesktopPaths.dataDir, "autosave.h2song").absolutePath,
+        onlineKitService = online, logStore = log,
     )
+    created = controller
     controller.start { System.nanoTime() / 1_000_000 }
 
     application {
@@ -111,7 +135,10 @@ fun main(args: Array<String>) {
         val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
         Window(
             onCloseRequest = {
+                Log.i("app", "Fermeture de la fenêtre")
                 controller.dispose()
+                platform.stopWatching()
+                log.close()
                 exitApplication()
             },
             title = "Hydrogenoid — ${state.song.name}${if (state.modified) " *" else ""}",
@@ -132,4 +159,31 @@ fun main(args: Array<String>) {
             App(controller)
         }
     }
+}
+
+/**
+ * Journal de session du PC. Les avertissements et erreurs sont aussi écrits sur
+ * la sortie d'erreur ; tout le journal avec HYDROGENOID_LOG=console.
+ */
+private fun startSessionLog(): SessionLog {
+    val rt = Runtime.getRuntime()
+    val header = listOf(
+        "Version : Hydrogenoid ${HydrogenoidVersion.NAME}",
+        "Système : ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), ${rt.availableProcessors()} cœurs",
+        "Java : ${System.getProperty("java.vendor")} ${System.getProperty("java.version")}, mémoire max ${rt.maxMemory() / 1048576} Mo",
+        "Dossier de données : ${DesktopPaths.dataDir}",
+        "Langue : ${Locale.getDefault()}",
+    )
+    val console = System.getenv("HYDROGENOID_LOG") == "console"
+    val log = SessionLog.start(DesktopPaths.logsDir, header) { level, tag, message, error ->
+        if (console || level >= LogLevel.WARN) {
+            System.err.println("[${level.label}] [$tag] $message")
+            if (error != null && console) error.printStackTrace()
+        }
+    }
+    Log.i("app", "Démarrage de Hydrogenoid ${HydrogenoidVersion.NAME} — ${System.getProperty("os.name")}, Java ${System.getProperty("java.version")}")
+    log.previousSession?.let { prev ->
+        if (!prev.endedCleanly) Log.w("app", "La session précédente (${prev.fileName}) s'est arrêtée brutalement ; dernière ligne : ${SessionLog.messageOf(prev.lastLine)}")
+    }
+    return log
 }

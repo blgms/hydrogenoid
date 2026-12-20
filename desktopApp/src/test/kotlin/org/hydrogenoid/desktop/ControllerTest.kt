@@ -5,12 +5,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
+import com.sun.net.httpserver.HttpServer
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.DocumentKind
 import org.hydrogenoid.core.app.ExportSettings
 import org.hydrogenoid.core.app.GridResolution
 import org.hydrogenoid.core.app.ImportSource
 import org.hydrogenoid.core.app.MidiDeviceInfo
+import org.hydrogenoid.core.app.OnlineKitIndexParser
+import org.hydrogenoid.core.app.OnlineKitService
+import org.hydrogenoid.core.app.PadAction
 import org.hydrogenoid.core.app.PlatformServices
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.ExportFormat
@@ -20,21 +24,32 @@ import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.format.MidiSongConverter
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
+import org.hydrogenoid.core.io.HttpOnlineKitService
 import org.hydrogenoid.core.io.LocalFileSource
 import org.hydrogenoid.core.model.PlaybackMode
 import java.io.File
+import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.util.Collections
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Plate-forme de test : les « sauvegardes » vont dans un dossier temporaire. */
+/**
+ * Plate-forme de test : les « sauvegardes » vont dans un dossier temporaire ;
+ * une DR-101 simulée peut être branchée, débranchée et jouée.
+ */
 private class TestPlatform(private val dir: File) : PlatformServices {
     val saved = mutableListOf<String>()
+    var devices = listOf<MidiDeviceInfo>()
+    private var receiver: ((Int, Int, Int, Long) -> Unit)? = null
+    private var onDevicesChanged: (() -> Unit)? = null
     override val platformName = "Test"
     override val isMobile = false
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) = onResult(null)
@@ -45,13 +60,44 @@ private class TestPlatform(private val dir: File) : PlatformServices {
         if (ok) saved += path
         onDone(if (ok) path else null)
     }
-    override fun midiInputs(): List<MidiDeviceInfo> = emptyList()
-    override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit) = false
-    override fun closeMidiInputs() {}
+    override fun midiInputs(): List<MidiDeviceInfo> = devices
+    override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
+        if (devices.none { it.id == id }) return false
+        receiver = onMessage
+        return true
+    }
+    override fun closeMidiInputs() {
+        receiver = null
+    }
+    override fun watchMidiDevices(onChange: () -> Unit) {
+        onDevicesChanged = onChange
+    }
+    /** À appeler sur le fil de l'interface (comme le rappel d'Android). */
+    fun plug(device: MidiDeviceInfo) {
+        devices = devices + device
+        onDevicesChanged?.invoke()
+    }
+    fun unplug(id: String) {
+        devices = devices.filter { it.id != id }
+        onDevicesChanged?.invoke()
+    }
+    /** Message envoyé par la DR-101 (appelé depuis le fil du test, comme un fil MIDI). */
+    fun send(status: Int, d1: Int, d2: Int) = receiver?.invoke(status, d1, d2, System.nanoTime())
 }
 
+/** Moteur natif sans sortie audio ; garde la trace des notes jouées et des démarrages. */
 private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine by inner {
+    val triggers: MutableList<Pair<Int, Float>> = Collections.synchronizedList(mutableListOf())
+    @Volatile var playCalls = 0
     override fun start(): Boolean = true
+    override fun trigger(index: Int, velocity: Float) {
+        triggers += index to velocity
+        inner.trigger(index, velocity)
+    }
+    override fun play() {
+        playCalls++
+        inner.play()
+    }
 }
 
 class ControllerTest {
@@ -59,6 +105,7 @@ class ControllerTest {
     private val repo = File(System.getProperty("h2.repo"))
     private lateinit var data: File
     private lateinit var platform: TestPlatform
+    private lateinit var engine: OfflineEngine
     private lateinit var controller: AppController
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
 
@@ -74,17 +121,24 @@ class ControllerTest {
         onMain { }
     }
 
+    private fun newController(online: OnlineKitService? = null): AppController {
+        val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
+        engine = OfflineEngine(NativeAudioEngine(48000))
+        val c = AppController(
+            engine, kits, FileStorage(data), platform,
+            CoroutineScope(SupervisorJob() + main), Dispatchers.IO, File(data, "autosave.h2song").absolutePath,
+            onlineKitService = online,
+        )
+        onMain { c.start { System.nanoTime() / 1_000_000 } }
+        settle(1200)
+        return c
+    }
+
     @BeforeTest
     fun setUp() {
         data = Files.createTempDirectory("h2ctl").toFile()
         platform = TestPlatform(data)
-        val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
-        controller = AppController(
-            OfflineEngine(NativeAudioEngine(48000)), kits, FileStorage(data), platform,
-            CoroutineScope(SupervisorJob() + main), Dispatchers.IO, File(data, "autosave.h2song").absolutePath,
-        )
-        onMain { controller.start { System.nanoTime() / 1_000_000 } }
-        settle(1200)
+        controller = newController()
     }
 
     @AfterTest
@@ -161,6 +215,8 @@ class ControllerTest {
         settle(1500)
         val wav = platform.saved.firstOrNull { it.endsWith(".wav") }
         assertTrue(wav != null && File(wav).length() > 1_000_000, "WAV exporté : $wav")
+        // Nom court pour l'import du TASCAM DP-008EX (8 caractères).
+        assertEquals("GMKITDEM.wav", File(wav).name)
         val expectedFrames = (controller.state.value.song.lengthInTicks * 44100.0 * 60 / (115.0 * 48)).toLong()
         assertTrue(kotlin.math.abs((File(wav!!).length() - 44) / 4 - expectedFrames) <= 1)
 
@@ -198,5 +254,218 @@ class AudioDeviceSmokeTest {
             engine.stop()
             engine.release()
         }
+    }
+}
+
+/** DR-101 simulée, export par défaut, kits en ligne (serveur HTTP local). */
+class Dr101AndOnlineKitsTest {
+    private val resources = File(System.getProperty("h2.resources"))
+    private val repo = File(System.getProperty("h2.repo"))
+    private lateinit var data: File
+    private lateinit var platform: TestPlatform
+    private lateinit var engine: OfflineEngine
+    private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val controllers = mutableListOf<AppController>()
+
+    init {
+        NativeLibrary.ensureLoaded { System.load(File(resources, "linux-x64/libh2engine.so").absolutePath) }
+    }
+
+    private fun onMain(block: () -> Unit) = runBlocking(main) { block() }
+
+    private fun settle(ms: Long = 400) {
+        Thread.sleep(ms)
+        onMain { }
+    }
+
+    private fun newController(online: OnlineKitService? = null): AppController {
+        val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
+        engine = OfflineEngine(NativeAudioEngine(48000))
+        val c = AppController(
+            engine, kits, FileStorage(data), platform,
+            CoroutineScope(SupervisorJob() + main), Dispatchers.IO, File(data, "autosave.h2song").absolutePath,
+            onlineKitService = online,
+        )
+        onMain { c.start { System.nanoTime() / 1_000_000 } }
+        settle(1200)
+        controllers += c
+        return c
+    }
+
+    @BeforeTest
+    fun setUp() {
+        data = Files.createTempDirectory("h2dr101").toFile()
+        platform = TestPlatform(data)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        controllers.forEach { c -> onMain { c.dispose() } }
+        data.deleteRecursively()
+    }
+
+    @Test
+    fun dr101IsConnectedLearnedAndDrivesTheApp() {
+        val controller = newController()
+        assertNull(controller.state.value.midiConnected)
+        // Branchement : connexion automatique.
+        onMain { platform.plug(MidiDeviceInfo("7", "DR-101 MIDI 1", "Swissonic", details = "USB 1234:5678")) }
+        settle(200)
+        assertEquals("DR-101 MIDI 1", controller.state.value.midiConnected)
+
+        // Sans apprentissage : règle d'Hydrogen (note 38 = Snare, 3e instrument du GMRockKit).
+        platform.send(0x99, 38, 100)
+        settle(200)
+        assertEquals(2 to 100 / 127f, engine.triggers.last())
+
+        // Apprentissage des 16 pads réglés en « User Map » (notes 60 à 75).
+        onMain { controller.startPadLearn() }
+        for (pad in 0 until 16) {
+            platform.send(0x99, 60 + pad, 90)
+            Thread.sleep(15)
+        }
+        settle(300)
+        val learned = controller.state.value
+        assertNull(learned.padLearn)
+        assertTrue(learned.padMap.enabled)
+        assertEquals((60..75).toList(), learned.padMap.notes)
+
+        // Le pad 3 de la DR-101 joue le pad 3 de l'écran (3e instrument).
+        engine.triggers.clear()
+        platform.send(0x99, 62, 127)
+        settle(200)
+        assertEquals(listOf(2 to 1f), engine.triggers.toList())
+        // Page 17–18 : le pad 1 joue le 17e instrument.
+        onMain { controller.setPadPage(1) }
+        platform.send(0x99, 60, 64)
+        settle(200)
+        assertEquals(16, engine.triggers.last().first)
+        onMain { controller.setPadPage(0) }
+
+        // Pad 16 = lecture / pause.
+        onMain { controller.setPadAction(15, PadAction.PLAY_PAUSE) }
+        val plays = engine.playCalls
+        engine.triggers.clear()
+        platform.send(0x99, 75, 100)
+        settle(200)
+        assertEquals(plays + 1, engine.playCalls)
+        assertTrue(engine.triggers.isEmpty(), "un pad d'action ne joue pas de son")
+
+        // Moniteur : notes comptées, pas d'horloge.
+        settle(400)
+        val monitor = controller.midiMonitor.value
+        assertTrue(monitor.notes >= 4, "notes ${monitor.notes}")
+        assertEquals(0L, monitor.clockPulses)
+        assertTrue(monitor.events.first().text.contains("Lecture / pause"), monitor.events.first().text)
+
+        // Réglages enregistrés.
+        settle(300)
+        val saved = FileStorage(data).loadSettings()
+        assertEquals((60..75).joinToString(","), saved["pads.notes"])
+        assertEquals("DR-101 MIDI 1", saved["midi.deviceName"])
+
+        // Débranchement puis rebranchement (nouvel identifiant, comme sur Android).
+        onMain { platform.unplug("7") }
+        settle(200)
+        assertNull(controller.state.value.midiConnected)
+        onMain { platform.plug(MidiDeviceInfo("8", "DR-101 MIDI 1", "Swissonic")) }
+        settle(200)
+        assertEquals("DR-101 MIDI 1", controller.state.value.midiConnected)
+        // Les pads appris restent valables.
+        engine.triggers.clear()
+        platform.send(0x99, 61, 100)
+        settle(200)
+        assertEquals(1, engine.triggers.single().first)
+
+        // Déconnexion volontaire : pas de reconnexion automatique.
+        onMain { controller.disconnectMidi() }
+        onMain { controller.refreshMidiInputs() }
+        settle(200)
+        assertNull(controller.state.value.midiConnected)
+    }
+
+    @Test
+    fun exportDefaultsAre44kHz16BitsEvenAfterOldSettings() {
+        // Réglages laissés par la 0.3 : 96 kHz, 32 bits.
+        FileStorage(data).saveSettings(mapOf("export.sampleRate" to "96000", "export.format" to "FLOAT32"))
+        val controller = newController()
+        val export = controller.state.value.exportSettings
+        assertEquals(44100, export.sampleRate)
+        assertEquals(ExportFormat.PCM16, export.format)
+        onMain { controller.exportAudio() }
+        settle(800)
+        val wav = File(platform.saved.single())
+        val header = wav.readBytes().copyOfRange(0, 44)
+        val rate = (header[24].toInt() and 0xFF) or ((header[25].toInt() and 0xFF) shl 8) or ((header[26].toInt() and 0xFF) shl 16)
+        assertEquals(44100, rate)
+        assertEquals(16, header[34].toInt())
+        assertEquals(1, header[20].toInt(), "WAV PCM simple (pas WAVE_FORMAT_EXTENSIBLE)")
+    }
+
+    @Test
+    fun downloadsVerifiesAndInstallsAnOnlineKit() {
+        val archive = File(repo, "core/src/jvmTest/resources/hydrogen-tests/kits/Boss_DR-110.h2drumkit").readBytes()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        val base = "http://127.0.0.1:$port"
+        // Index au format d'Hydrogen 2.0, avec l'empreinte réelle publiée pour ce kit.
+        val index = """
+            {"version": "0.1.0", "drumkits": [
+              {"type": "drumkit", "name": "Boss DR-110", "url": "$base/projects/Boss_DR-110.h2drumkit",
+               "hash": "5debdfb050f639478725af134d315649f242142f84691ce1409cd9f56f6943be", "author": "Ed Vargo",
+               "description": "DR-110", "license": "", "size": ${archive.size}, "folderName": "Boss_DR-110", "instruments": 6},
+              {"type": "drumkit", "name": "Kit abîmé", "url": "$base/files/Boss_DR-110.h2drumkit",
+               "hash": "${"0".repeat(64)}", "size": ${archive.size}}
+            ]}
+        """.trimIndent()
+        server.createContext("/feeds/index.json") { ex ->
+            val bytes = index.toByteArray()
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        // Comme SourceForge : redirection vers un miroir.
+        server.createContext("/projects/") { ex ->
+            ex.responseHeaders.add("Location", "/files/Boss_DR-110.h2drumkit")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.createContext("/files/") { ex ->
+            ex.responseHeaders.add("Content-Type", "application/octet-stream")
+            ex.sendResponseHeaders(200, archive.size.toLong())
+            ex.responseBody.use { it.write(archive) }
+        }
+        server.start()
+        try {
+            val service = HttpOnlineKitService(
+                cacheDir = File(data, "cache"), tempDir = File(data, "tmp"), userAgent = "Hydrogenoid-test",
+                indexUrls = listOf("$base/feeds/index.json"),
+            )
+            val controller = newController(service)
+            onMain { controller.loadOnlineKits() }
+            settle(1500)
+            val listed = assertNotNull(controller.state.value.onlineKits)
+            assertEquals(listOf("Boss DR-110", "Kit abîmé"), listed.kits.map { it.name })
+            assertTrue(assertNotNull(service.cachedIndex()).fromCache)
+
+            onMain { controller.installOnlineKit(listed.kits[0], loadAfter = true) }
+            settle(3000)
+            val st = controller.state.value
+            assertNull(st.busy)
+            assertTrue(st.kits.any { it.name == "Boss DR-110" && !it.readOnly }, st.kits.map { it.name }.toString())
+            assertNotNull(controller.installedKitFor(listed.kits[0]))
+            assertEquals("Boss DR-110", st.song.instruments.first().drumkitName)
+            assertTrue(File(data, "tmp").listFiles().orEmpty().none { it.name.startsWith("kit-") }, "fichiers temporaires supprimés")
+
+            // Empreinte fausse : rien n'est installé.
+            onMain { controller.installOnlineKit(listed.kits[1]) }
+            settle(2000)
+            assertEquals(1, controller.state.value.kits.count { it.name == "Boss DR-110" })
+            assertNull(controller.state.value.busyKind)
+        } finally {
+            server.stop(0)
+        }
+        // La liste légère d'Hydrogen 1.x se lit aussi.
+        assertEquals(3, OnlineKitIndexParser.parse(File(repo, "core/src/jvmTest/resources/online/drumkit_list-sample.xml").readText()).size)
     }
 }

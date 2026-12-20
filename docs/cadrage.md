@@ -21,6 +21,9 @@ multipiste (export WAV ou sortie audio directe).
 | Extensions | Compresseur/réverb par piste et limiteur stockés dans des balises que Hydrogen ignore |
 | Licence | GPLv2+ (comme Hydrogen) ; reprise possible de la logique d'Hydrogen en la citant |
 | Langue | Interface et documentation en français ; code et commentaires techniques mixtes |
+| Enregistreur | TASCAM DP-008EX : prise analogique par les entrées A/B, ou import de WAV 44,1 kHz / 16 bits (export proposé : 44,1 ou 48 kHz, 16 bits) |
+| DR-101 | Contrôleur de l'appli : pads (notes apprises), actions de pilotage ; pas d'horloge documentée |
+| Diagnostic | Journal de session (fichier par lancement, plantages, journal natif du moteur), exportable |
 
 ## Lots
 
@@ -36,16 +39,19 @@ multipiste (export WAV ou sortie audio directe).
 | 7 | Mixeur : compresseur et réverb par piste, maître, groove | livré (0.3.0) |
 | 8 | Export WAV (stéréo, pistes séparées), ligne de commande | livré (0.3.0) |
 | 9 | Paquets PC portables (Linux, Windows) | livré (0.3.0) |
-| 10 | À venir : éditeur d'échantillons, téléchargement de kits en ligne, lecture en arrière-plan Android, automation de vélocité, réglage des composants | à faire |
+| 10 | Kits en ligne d'hydrogen-music.org (index JSON d'Hydrogen 2.0, repli sur l'ancien flux XML) | livré (0.4.0) |
+| 11 | DR-101 contrôleur (connexion auto, apprentissage, actions, moniteur), export DP-008EX, journal de session | livré (0.4.0) |
+| 12 | À venir : éditeur d'échantillons, patterns et chansons en ligne (dépôt d'Hydrogen), lecture en arrière-plan Android, automation de vélocité, réglage des composants | à faire |
 
 ## Points ouverts
 
-- **Kits en ligne** : Hydrogen 2.0 remplace l'ancien `feeds/drumkits_list.php` par un index
-  JSON ; à intégrer au lot 10.
+- **Kits en ligne** : faits (lot 10). Le site d'Hydrogen n'a pas de certificat HTTPS valide : la
+  liste est lue en HTTP comme le fait Hydrogen, les archives sont contrôlées par leur SHA-256.
 - **Lecture écran éteint (Android)** : un service de premier plan serait nécessaire ; pour
   l'instant l'écran reste allumé pendant la lecture.
-- **Synchro DR-101** : l'émission d'une horloge MIDI par la DR-101 n'est pas documentée ;
-  la synchro est prête côté Hydrogenoid, à vérifier avec l'appareil.
+- **Synchro DR-101** : son manuel ne mentionne que les notes des pads (pas d'horloge ni de
+  Start/Stop) ; le moniteur MIDI permet de le vérifier sur l'appareil. À tester : notes réelles
+  de « MIDI Out Map Type-1 », alimentation par le téléphone en OTG.
 
 ## Références
 

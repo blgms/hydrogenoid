@@ -17,6 +17,8 @@ public:
     virtual bool isRunning() const = 0;
     virtual int bufferFrames() const = 0;
     virtual std::string description() const = 0;
+    // Buffer underruns ("xruns") since the stream was opened; -1 if unknown.
+    virtual int xrunCount() const { return -1; }
 };
 
 // Oboe (AAudio/OpenSL ES) on Android, miniaudio (WASAPI, PulseAudio, ALSA,

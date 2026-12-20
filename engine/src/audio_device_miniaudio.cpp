@@ -17,6 +17,7 @@
 
 #include "audio_device.h"
 #include "engine.h"
+#include "log.h"
 
 namespace h2 {
 namespace {
@@ -38,13 +39,24 @@ public:
         config.performanceProfile = ma_performance_profile_low_latency;
         config.noPreSilencedOutputBuffer = MA_TRUE;   // the engine writes every frame
         config.dataCallback = &MiniaudioDevice::callback;
+        config.notificationCallback = &MiniaudioDevice::notification;
         config.pUserData = this;
-        if (ma_device_init(nullptr, &config, &device_) != MA_SUCCESS) return false;
-        if (ma_device_start(&device_) != MA_SUCCESS) {
+        ma_result result = ma_device_init(nullptr, &config, &device_);
+        if (result != MA_SUCCESS) {
+            H2_LOGE("audio", "Ouverture de la sortie audio impossible : %s (%d)", ma_result_description(result), result);
+            return false;
+        }
+        result = ma_device_start(&device_);
+        if (result != MA_SUCCESS) {
+            H2_LOGE("audio", "Démarrage de la sortie audio impossible : %s (%d)", ma_result_description(result), result);
             ma_device_uninit(&device_);
             return false;
         }
         initialized_ = true;
+        H2_LOGI("audio", "Sortie ouverte : miniaudio %s — %s, %u Hz (interne %u Hz, %s), période %u trames x %u",
+                ma_get_backend_name(device_.pContext->backend), device_.playback.name, device_.sampleRate,
+                device_.playback.internalSampleRate, ma_get_format_name(device_.playback.internalFormat),
+                device_.playback.internalPeriodSizeInFrames, device_.playback.internalPeriods);
         return true;
     }
 
@@ -75,6 +87,26 @@ public:
     }
 
 private:
+    // Rare events (device unplugged, default output changed): not on the audio thread.
+    static void notification(const ma_device_notification* n) {
+        switch (n->type) {
+        case ma_device_notification_type_rerouted:
+            H2_LOGW("audio", "Sortie audio redirigée vers un autre périphérique");
+            break;
+        case ma_device_notification_type_interruption_began:
+            H2_LOGW("audio", "Sortie audio interrompue par le système");
+            break;
+        case ma_device_notification_type_interruption_ended:
+            H2_LOGI("audio", "Fin de l'interruption de la sortie audio");
+            break;
+        case ma_device_notification_type_stopped:
+            H2_LOGI("audio", "Sortie audio arrêtée");
+            break;
+        default:
+            break;
+        }
+    }
+
     static void callback(ma_device* device, void* output, const void*, ma_uint32 frames) {
         auto* self = static_cast<MiniaudioDevice*>(device->pUserData);
         const auto t0 = std::chrono::steady_clock::now();

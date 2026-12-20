@@ -43,6 +43,15 @@ struct MidiConfig {
     float syncOffsetMs = 0.0f;    // positive = play later than the clock
 };
 
+// Counters for the session log (problems the audio thread cannot report itself).
+struct EngineStats {
+    int voicesStolen = 0;       // notes cut short because all voices were busy
+    int commandsDropped = 0;    // UI commands lost (queue full: audio thread stalled)
+    int midiDropped = 0;        // MIDI events lost (queue full)
+    int notesDropped = 0;       // sequencer notes lost (note queue full)
+    float peakCpuLoad = 0.0f;   // highest audio callback load since the previous read
+};
+
 struct RenderOptions {
     std::string path;
     int sampleRate = 48000;
@@ -102,7 +111,12 @@ public:
     // Peaks are reset after reading.
     int readMeters(float* out, int maxInstruments);
     float cpuLoad() const { return cpuLoad_.load(std::memory_order_relaxed); }
-    void setCpuLoad(float load) { cpuLoad_.store(load, std::memory_order_relaxed); }
+    void setCpuLoad(float load) {
+        cpuLoad_.store(load, std::memory_order_relaxed);
+        atomicMax(peakCpuLoad_, load);
+    }
+    // Totals since the engine was created; the CPU peak is reset by each call.
+    EngineStats stats();
 
     // ---- Offline render (export) ------------------------------------------------
     // Blocking; renders the committed song with the current mixer settings.
@@ -301,6 +315,11 @@ private:
     AtomicFloat masterPeakL_{0.0f};
     AtomicFloat masterPeakR_{0.0f};
     std::atomic<float> cpuLoad_{0.0f};
+    AtomicFloat peakCpuLoad_{0.0f};
+    std::atomic<int> statVoicesStolen_{0};
+    std::atomic<int> statCommandsDropped_{0};
+    std::atomic<int> statMidiDropped_{0};
+    std::atomic<int> statNotesDropped_{0};
 
     // Offline rendering.
     std::atomic<float> renderProgress_{0.0f};

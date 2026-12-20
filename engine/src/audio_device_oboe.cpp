@@ -10,11 +10,18 @@
 
 #include "audio_device.h"
 #include "engine.h"
+#include "log.h"
 
 namespace h2 {
 namespace {
 
-constexpr const char* kTag = "h2engine";
+const char* perfModeName(oboe::PerformanceMode mode) {
+    switch (mode) {
+    case oboe::PerformanceMode::LowLatency: return "faible latence";
+    case oboe::PerformanceMode::PowerSaving: return "économie d'énergie";
+    default: return "normal";
+    }
+}
 
 class OboeDevice : public AudioDevice,
                    public oboe::AudioStreamDataCallback,
@@ -45,6 +52,14 @@ public:
 
     int bufferFrames() const override { return bufferFrames_.load(); }
 
+    int xrunCount() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (stream_ == nullptr || !stream_->isXRunCountSupported()) return -1;
+        auto count = stream_->getXRunCount();
+        // Underruns of the streams closed earlier (reopened after a device change) are kept.
+        return count ? previousXruns_ + count.value() : -1;
+    }
+
     std::string description() const override {
         std::lock_guard<std::mutex> lock(mutex_);
         if (stream_ == nullptr) return "Oboe (arrêté)";
@@ -66,7 +81,7 @@ public:
 
     void onErrorAfterClose(oboe::AudioStream*, oboe::Result error) override {
         running_.store(false);
-        __android_log_print(ANDROID_LOG_WARN, kTag, "stream closed: %s", oboe::convertToText(error));
+        H2_LOGW("audio", "Flux audio interrompu (%s) : réouverture sur la sortie par défaut", oboe::convertToText(error));
         // Headphones/USB unplugged: reopen on the new default device.
         std::thread previous;
         {
@@ -101,11 +116,12 @@ private:
             ->setErrorCallback(this);
         oboe::Result result = builder.openStream(stream_);
         if (result != oboe::Result::OK) {
+            H2_LOGW("audio", "Mode exclusif refusé (%s) : essai en mode partagé", oboe::convertToText(result));
             builder.setSharingMode(oboe::SharingMode::Shared);
             result = builder.openStream(stream_);
         }
         if (result != oboe::Result::OK) {
-            __android_log_print(ANDROID_LOG_ERROR, kTag, "openStream failed: %s", oboe::convertToText(result));
+            H2_LOGE("audio", "Ouverture de la sortie audio impossible : %s", oboe::convertToText(result));
             stream_.reset();
             return false;
         }
@@ -115,16 +131,30 @@ private:
         bufferFrames_.store(stream_->getBufferSizeInFrames());
         result = stream_->requestStart();
         if (result != oboe::Result::OK) {
-            __android_log_print(ANDROID_LOG_ERROR, kTag, "requestStart failed: %s", oboe::convertToText(result));
+            H2_LOGE("audio", "Démarrage de la sortie audio impossible : %s", oboe::convertToText(result));
             closeStream();
             return false;
         }
+        const int rate = std::max(1, stream_->getSampleRate());
+        H2_LOGI("audio",
+                "Sortie ouverte : Oboe %s, %s, %s, %d Hz (moteur %d Hz), %d canaux, rafale %d trames, "
+                "tampon %d trames (%.1f ms) sur %d, périphérique n°%d",
+                stream_->getAudioApi() == oboe::AudioApi::AAudio ? "AAudio" : "OpenSL ES",
+                stream_->getSharingMode() == oboe::SharingMode::Exclusive ? "exclusif" : "partagé",
+                perfModeName(stream_->getPerformanceMode()), stream_->getSampleRate(), engine_->sampleRate(),
+                stream_->getChannelCount(), burst, stream_->getBufferSizeInFrames(),
+                1000.0 * stream_->getBufferSizeInFrames() / rate, stream_->getBufferCapacityInFrames(),
+                stream_->getDeviceId());
         running_.store(true);
         return true;
     }
 
     void closeStream() {
         if (stream_ != nullptr) {
+            if (stream_->isXRunCountSupported()) {
+                auto count = stream_->getXRunCount();
+                if (count) previousXruns_ += count.value();
+            }
             stream_->stop();
             stream_->close();
             stream_.reset();
@@ -139,6 +169,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<int> bufferFrames_{0};
     bool wanted_ = false;
+    int previousXruns_ = 0;
     std::thread restartThread_;
 };
 
