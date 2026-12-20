@@ -423,3 +423,10 @@ Résultat (2026-12-21) :
 - branche par défaut du fork : `refonte-multiplateforme` ;
 - commentaire publié sur la PR #3 (lien avec la PR #2, conflits possibles sur `app/`, releases) et
   description de la PR complétée (releases, historique, captures).
+- Vérification complète (local et GitHub) : rien en attente, `main` du fork identique à celui de blgms,
+  branche sans retard sur `blgms:main`, tags et releases identiques, tests relancés au vert (21 + 13 +
+  53), CI du fork verte sur les trois derniers commits. PR #3 fusionnable ; sa CI attend l'accord de
+  blgms (première contribution). Si la PR #2 de blgms (versions jusqu'à 0.4.1) est fusionnée d'abord :
+  8 conflits à résoudre (README et `app/`) et renumérotation de la nôtre en 0.5.0.
+- Fork : description et mots-clés ajoutés (drum-machine, hydrogen, sequencer, drumkit, midi, android,
+  linux, windows, kotlin-multiplatform, compose-multiplatform, audio-engine, oboe).
