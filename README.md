@@ -1,69 +1,76 @@
 # Hydrogenoid
 
-Application Android de boîte à rythmes inspirée du logiciel [Hydrogen](https://github.com/hydrogen-music/hydrogen),
-avec une interface tactile pensée pour smartphone (pads vélocité-sensibles et grille de séquenceur).
+Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrogen) pour
+**Android** et **PC** (Linux, Windows), avec une interface tactile.
 
-Hydrogenoid est une **réécriture from scratch** : le moteur audio est réimplémenté en Kotlin/C++
-(Oboe) et les formats de fichiers d'Hydrogen sont réimplémentés à l'identique, sans réutiliser
-le code source d'Hydrogen.
+- Kits **.h2drumkit** d'Hydrogen (WAV, FLAC, OGG, AIFF ; couches de vélocité, tour de rôle,
+  aléatoire), import de dossiers et d'archives .zip, export .h2drumkit.
+- **Séquenceur de patterns** (signatures, résolutions jusqu'au 1/64 et triolets, vélocité,
+  panoramique, avance/retard, probabilité, longueur, hauteur par note) et **mode chanson**
+  (séquence, patterns empilés, timeline de tempo, boucle).
+- Lecture et écriture des **.h2song** (Hydrogen 0.9 à 2.0 en lecture, format 1.2.7 en écriture,
+  aller-retour sans perte) et des **.h2pattern** ; import et export **MIDI** standard.
+- **Mixeur** : volume, panoramique, mute/solo, vu-mètres, **compresseur et réverb par piste**,
+  maître avec limiteur, swing et humanisation.
+- Pads 4×4 multitouche, **enregistrement en direct**, entrée **MIDI** (pads de la Swissonic
+  DR-101 en USB) et **synchro d'horloge MIDI**.
+- **Export WAV** stéréo 16/24/32 bits (et pistes séparées) pour un enregistreur multipiste.
 
-## Fonctionnalités visées
+Le moteur audio (C++) reproduit le sampler d'Hydrogen 1.2 (enveloppe ADSR, filtre résonant,
+loi de panoramique, sélection des couches, humanisation, swing, lead/lag, groupes
+d'étouffement, stop notes) ; il est sans verrou dans le fil audio et précis à l'échantillon.
 
-- Support des fichiers **.h2song** et du standard **MIDI**
-- Import de kits de batterie depuis la liste du site hydrogen-music.org et depuis des fichiers locaux
-- Signatures rythmiques, longueurs de patterns variables et construction de chansons
-  à la manière d'Hydrogen
-- Interface tactile adaptée à un smartphone Android
+Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
 
-## Licence
+## Architecture
 
-GPLv2 ou (à votre option) toute version ultérieure — comme Hydrogen lui-même.
-Voir [LICENSE](LICENSE).
-
-## Structure du projet
-
-- `app/` — application Android (Kotlin, une activité, moteur audio natif C++/Oboe via JNI)
-- `docs/` — documents de cadrage et de conception
-- `tools/` — scripts utilitaires (génération du kit de démonstration, etc.)
+| Dossier | Contenu |
+|---|---|
+| `engine/` | Moteur audio C++17 partagé : sampler, séquenceur, mixeur, effets, export WAV, JNI ; sortie **Oboe** (Android) ou **miniaudio** (PC). Tests : `engine/tests`. |
+| `core/` | Kotlin Multiplatform (Android + JVM) : modèle, formats Hydrogen et MIDI, archives, contrôleur d'application (annuler/rétablir, synchro du moteur, imports/exports). |
+| `ui/` | Interface Compose Multiplatform commune (pattern, chanson, pads, mixeur, kits). |
+| `androidApp/` | Application Android (SAF, MIDI USB, kits fournis). |
+| `desktopApp/` | Application PC (Linux/Windows), ligne de commande, paquets portables. |
+| `resources/drumkits/` | Kits fournis : GMRockKit et TR808EmulationKit (GPL, repris d'Hydrogen). |
 
 ## Construction
 
-Prérequis : JDK 17, SDK Android (plateforme 34, build-tools 34.0.0, NDK 26.1.10909125).
+Prérequis : JDK 21, SDK Android (plateforme 37.2, build-tools 36.1, NDK 29.0.14206865,
+CMake 3.31.6), et pour le PC : gcc/g++, CMake, Ninja (MinGW-w64 pour la DLL Windows).
 
-```bash
-./gradlew assembleDebug        # construit l'APK debug
-./gradlew testDebugUnitTest    # lance les tests unitaires JVM
+```sh
+./gradlew :androidApp:assembleDebug            # APK de debug
+./gradlew :androidApp:assembleRelease          # APK signé (si keystore.properties existe)
+./gradlew :desktopApp:run                      # lancer la version PC
+./gradlew :desktopApp:packageLinuxPortable     # build/dist/Hydrogenoid-<v>-linux-x64.tar.gz
+./gradlew :desktopApp:packageWindowsPortable   # build/dist/Hydrogenoid-<v>-windows-x64.zip
 ```
 
-L'APK est généré dans `app/build/outputs/apk/debug/`.
+Signature release : créer `keystore.properties` à la racine (non versionné) avec `storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`.
 
-## Feuille de route
+Ligne de commande (PC) :
 
-Voir [docs/cadrage.md](docs/cadrage.md) pour le découpage complet en lots.
+```sh
+Hydrogenoid --selftest
+Hydrogenoid --render chanson.h2song sortie.wav --rate 48000 --bits 24 --tail 3
+Hydrogenoid --to-midi chanson.h2song sortie.mid
+```
 
-Lots livrés :
+## Tests
 
-- **Lot 0** — socle du projet (présentation, licence, structure Gradle, CI) ✔
-- **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer ✔
+```sh
+./gradlew :core:jvmTest          # formats Hydrogen (fichiers de test d'Hydrogen 0.9.3 → 2.0), MIDI, archives
+./gradlew :desktopApp:test       # Kotlin → JNI → C++ : rendu des démos d'Hydrogen, contrôleur, sortie audio
+cmake -S engine -B build/engine -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/engine \
+  && build/engine/h2engine_tests /tmp resources/drumkits/TR808EmulationKit/808_Clap.flac
+```
 
-Lots à venir :
+Captures d'écran hors ligne (téléphone et PC) :
+`./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/chemin/dossier`.
 
-- Lot 2 — séquenceur de patterns (grille, signatures, longueurs variables)
-- Lot 3 — mode chanson
-- Lot 4 — format .h2song (lecture/écriture)
-- Lot 5 — import de kits en ligne et depuis fichiers locaux
-- Lot 6 — MIDI
+## Licence
 
-## Limites connues du lot 1
-
-- Samples **WAV uniquement** (PCM 16/24/32 bits et float 32) ; le FLAC utilisé par
-  de nombreux kits Hydrogen n'est pas encore supporté.
-- Les réglages du mixer ne sont pas persistés entre deux lancements.
-- Limites du moteur : 32 instruments, 8 couches de vélocité par instrument, 24 voix.
-- ABIs compilées : `arm64-v8a` et `x86_64`.
-- Un kit de démonstration synthétisé (`tools/generate_demo_kit.py`) est embarqué ;
-  l'import de kits personnels se fait via « Importer un dossier » (dossier contenant
-  un `drumkit.xml` et ses samples) ou « Importer un fichier » (archive `.zip`,
-  `.h2drumkit` — le tar.gz d'export d'Hydrogen — ou tar simple, détectés d'après le
-  contenu du fichier). L'import par fichier est recommandé si le sélecteur de
-  fichiers de votre environnement renvoie des URI non standard, par ex. Waydroid.
+GPLv2 ou (à votre option) toute version ultérieure — comme Hydrogen. Voir [LICENSE](LICENSE).
+Bibliothèques tierces incluses : miniaudio, dr_wav, dr_flac (domaine public / MIT-0),
+stb_vorbis (domaine public / MIT), Oboe (Apache 2.0). Kits fournis : GPL (projet Hydrogen).

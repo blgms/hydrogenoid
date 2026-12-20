@@ -40,6 +40,19 @@ object DesktopPaths {
     val resourcesDir: File? = System.getProperty("compose.application.resources.dir")?.let(::File)
         ?: System.getProperty("h2.resources")?.let { File(it, if (isWindows) "windows-x64" else "linux-x64") }
 
+    /** Copie les chansons de démonstration dans les chansons de l'utilisateur (une seule fois). */
+    fun installDemos(songsDir: File) {
+        val marker = File(dataDir, ".demos-v1")
+        if (marker.exists()) return
+        val demos = listOfNotNull(
+            resourcesDir?.let { File(it, "demos") },
+            System.getProperty("h2.resources")?.let { File(it, "common/demos") },
+        ).firstOrNull { it.isDirectory } ?: return
+        songsDir.mkdirs()
+        demos.listFiles { f -> f.extension == "h2song" }?.forEach { it.copyTo(File(songsDir, it.name), overwrite = false) }
+        marker.writeText("1")
+    }
+
     fun bundledKitDirs(): List<File> = listOfNotNull(
         resourcesDir?.let { File(it, "drumkits") },
         System.getProperty("h2.resources")?.let { File(it, "common/drumkits") },
@@ -79,6 +92,7 @@ fun main(args: Array<String>) {
     }
     val engine = NativeAudioEngine(48000, 256)
     val storage = FileStorage(DesktopPaths.dataDir)
+    runCatching { DesktopPaths.installDemos(File(storage.songsDir)) }
     val kits = FileKitRepository(
         userKitsDir = File(DesktopPaths.dataDir, "drumkits"),
         readOnlyDirs = DesktopPaths.hydrogenKitDirs(),

@@ -2,11 +2,12 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, refonte-multiplateforme]
   pull_request:
 
 jobs:
-  build:
+  android:
+    name: APK Android + tests du cœur
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,32 +15,58 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      # Installation explicite du SDK : android-actions/setup-android échoue
-      # depuis le retrait du paquet « tools » du dépôt SDK de Google.
-      - name: Install Android SDK (cmdline-tools, plateforme 34, NDK, CMake)
+      # Installation explicite du SDK (Android CLI, sans télémétrie).
+      - name: Install Android SDK (plateforme 37.2, build-tools 36.1, NDK r29, CMake 3.31.6)
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
           mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -sSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          curl -sSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip
           unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
           mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0" \
-            "ndk;26.1.10909125" "cmake;3.22.1"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/android" --no-metrics --sdk="$ANDROID_HOME" sdk install \
+            platform-tools platforms/android-37.2 build-tools/36.1.0 ndk/29.0.14206865 cmake/3.31.6
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Tests du cœur (formats Hydrogen, MIDI)
+        run: ./gradlew --console=plain :core:jvmTest
 
-      - name: Unit tests
-        run: ./gradlew testDebugUnitTest
+      - name: APK debug
+        run: ./gradlew --console=plain :androidApp:assembleDebug
 
-      - name: Publish debug APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: hydrogenoid-apk-debug
+          path: androidApp/build/outputs/apk/debug/androidApp-debug.apk
+
+  desktop:
+    name: PC (Linux + Windows) et tests du moteur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compilateurs (gcc, MinGW-w64, Ninja)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build g++-mingw-w64-x86-64-posix
+
+      - name: Tests du moteur C++
+        run: |
+          cmake -S engine -B build/engine-tests -G Ninja -DH2_BUILD_TESTS=ON
+          cmake --build build/engine-tests
+          mkdir -p build/engine-tests/out
+          build/engine-tests/h2engine_tests build/engine-tests/out resources/drumkits/TR808EmulationKit/808_Clap.flac
+
+      - name: Tests d'intégration et paquets portables
+        run: ./gradlew --console=plain :desktopApp:test :desktopApp:packageLinuxPortable :desktopApp:packageWindowsPortable
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydrogenoid-pc
+          path: build/dist/*

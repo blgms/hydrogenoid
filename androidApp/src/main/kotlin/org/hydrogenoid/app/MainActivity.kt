@@ -37,6 +37,7 @@ object Session {
         val bundled = BundledKits.install(app)
         val kits = FileKitRepository(File(app.filesDir, "drumkits"), bundledDirs = listOf(bundled))
         val storage = FileStorage(app.filesDir, app.cacheDir)
+        runCatching { BundledKits.installDemos(app, File(storage.songsDir)) }
         val platform = AndroidPlatform(app)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val c = AppController(engine, kits, storage, platform, scope, Dispatchers.IO, File(app.filesDir, "autosave.h2song").absolutePath)
@@ -88,6 +89,19 @@ object BundledKits {
         copyAssets(context.assets, "drumkits", target)
         stamp.writeText(VERSION + BuildConfigInfo.versionCode(context))
         return target
+    }
+
+    /** Chansons de démonstration copiées une seule fois dans les chansons de l'appli. */
+    fun installDemos(context: Context, songsDir: File) {
+        val marker = File(context.filesDir, ".demos-v1")
+        if (marker.exists()) return
+        songsDir.mkdirs()
+        for (name in context.assets.list("demos") ?: emptyArray()) {
+            if (!name.endsWith(".h2song")) continue
+            val target = File(songsDir, name)
+            if (!target.exists()) context.assets.open("demos/$name").use { i -> target.outputStream().use { i.copyTo(it) } }
+        }
+        marker.writeText("1")
     }
 
     private fun copyAssets(assets: AssetManager, path: String, target: File) {

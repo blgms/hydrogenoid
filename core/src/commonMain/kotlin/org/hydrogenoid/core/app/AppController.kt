@@ -193,9 +193,15 @@ class AppController(
         val s = song
         val path = _state.value.songPath
         _state.update { it.copy(busy = "Chargement des échantillons…") }
+        // Volume des composants du kit (componentList d'Hydrogen) appliqué au gain des composants.
+        val forEngine = s.instruments.map { inst ->
+            inst.copy(components = inst.components.map { c ->
+                c.copy(gain = c.gain * (s.components.firstOrNull { it.id == c.componentId }?.volume ?: 1f))
+            })
+        }
         val report = withContext(io) {
             runCatching {
-                engine.loadInstruments(s.instruments) { inst, ci, li ->
+                engine.loadInstruments(forEngine) { inst, ci, li ->
                     inst.components.getOrNull(ci)?.layers?.getOrNull(li)?.let { kits.resolveSample(inst, it, path) }
                 }
             }

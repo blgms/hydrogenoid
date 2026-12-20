@@ -75,6 +75,9 @@ val assembleAppResources = tasks.register<Sync>("assembleAppResources") {
     from(rootProject.layout.projectDirectory.dir("resources/drumkits")) {
         into("common/drumkits")
     }
+    from(rootProject.layout.projectDirectory.dir("resources/demos")) {
+        into("common/demos")
+    }
     from(buildEngineLinux) { into("linux-x64") }
     if (withWindows.get()) {
         from(buildEngineWindows) { into("windows-x64") }
@@ -89,7 +92,8 @@ tasks.test {
     systemProperty("h2.resources", appResourcesDir.get().asFile.absolutePath)
     systemProperty("h2.repo", rootProject.layout.projectDirectory.asFile.absolutePath)
     systemProperty("h2.screenshots", providers.gradleProperty("h2.screenshots").getOrElse(""))
-    outputs.upToDateWhen { !providers.gradleProperty("h2.screenshots").isPresent }
+    systemProperty("h2.demo", providers.gradleProperty("h2.demo").getOrElse(""))
+    outputs.upToDateWhen { !providers.gradleProperty("h2.screenshots").isPresent && !providers.gradleProperty("h2.demo").isPresent }
 }
 
 compose.desktop {
@@ -194,6 +198,7 @@ val assembleWindowsPortable = tasks.register<Sync>("assembleWindowsPortable") {
     from(configurations.named("runtimeClasspath")) { into("app") }
     from(windowsJreDir) { into("runtime") }
     from(rootProject.layout.projectDirectory.dir("resources/drumkits")) { into("resources/drumkits") }
+    from(rootProject.layout.projectDirectory.dir("resources/demos")) { into("resources/demos") }
     from(buildEngineWindows) { into("resources") }
     from(rootProject.file("packaging/windows"))
     from(rootProject.file("LICENSE"))
