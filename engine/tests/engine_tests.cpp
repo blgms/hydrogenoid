@@ -1,0 +1,328 @@
+// Hydrogenoid audio engine — stand-alone tests (desktop).
+// Usage: h2engine_tests [scratch-dir] [optional flac file]
+// Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine.h"
+#include "sample.h"
+#include "wav_writer.h"
+
+using namespace h2;
+
+static int g_failures = 0;
+static int g_checks = 0;
+
+#define CHECK(cond, ...)                                              \
+    do {                                                              \
+        ++g_checks;                                                   \
+        if (!(cond)) {                                                \
+            ++g_failures;                                             \
+            std::printf("FAIL %s:%d: %s — ", __FILE__, __LINE__, #cond); \
+            std::printf(__VA_ARGS__);                                 \
+            std::printf("\n");                                        \
+        }                                                             \
+    } while (0)
+
+constexpr int kRate = 48000;
+
+static std::shared_ptr<Sample> impulse(float value = 1.0f, int frames = 64) {
+    auto s = std::make_shared<Sample>();
+    s->left.assign(frames, 0.0f);
+    s->left[0] = value;
+    s->frames = frames;
+    s->sampleRate = kRate;
+    return s;
+}
+
+static std::shared_ptr<Sample> constant(float value, int frames) {
+    auto s = std::make_shared<Sample>();
+    s->left.assign(frames, value);
+    s->frames = frames;
+    s->sampleRate = kRate;
+    return s;
+}
+
+static KitInstrument instrument(const std::string& name, std::shared_ptr<Sample> sample) {
+    KitInstrument ki;
+    ki.name = name;
+    Component c;
+    Layer l;
+    l.sample = std::move(sample);
+    c.layers.push_back(l);
+    ki.components.push_back(c);
+    return ki;
+}
+
+static SongNote note(int position, int instr, float velocity = 1.0f) {
+    SongNote n;
+    n.position = position;
+    n.instrument = instr;
+    n.velocity = velocity;
+    return n;
+}
+
+// Renders `frames` frames and returns the left channel.
+static std::vector<float> render(Engine& e, int frames, std::vector<float>* right = nullptr) {
+    std::vector<float> l(frames), r(frames);
+    std::vector<float> buf(static_cast<size_t>(frames) * 2);
+    e.process(buf.data(), frames);
+    for (int i = 0; i < frames; ++i) {
+        l[i] = buf[2 * i];
+        r[i] = buf[2 * i + 1];
+    }
+    if (right != nullptr) *right = r;
+    return l;
+}
+
+static std::vector<int> onsets(const std::vector<float>& x, float threshold = 0.05f) {
+    std::vector<int> out;
+    for (int i = 0; i < static_cast<int>(x.size()); ++i) {
+        if (std::fabs(x[i]) > threshold && (i == 0 || std::fabs(x[i - 1]) <= threshold)) out.push_back(i);
+    }
+    return out;
+}
+
+static void setupPatternMode(Engine& e, std::shared_ptr<Kit> kit, SongPattern pattern, float bpm) {
+    e.commitKit(kit);
+    auto song = std::make_shared<Song>();
+    song->bpm = bpm;
+    song->patterns.push_back(std::move(pattern));
+    e.commitSong(song);
+    e.setMaster(1.0f, false);
+    e.setMode(PlaybackMode::Pattern);
+    e.setPatternSelection({0}, true);
+}
+
+static void testQuarterNotes() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    SongPattern p;
+    p.length = 192;
+    for (int t : {0, 48, 96, 144}) p.notes.push_back(note(t, 0, t == 96 ? 0.5f : 1.0f));
+    setupPatternMode(e, kit, p, 120.0f);
+    e.play();
+    // 120 BPM at 48 kHz: 500 frames per tick, 24000 frames per quarter.
+    const auto x = render(e, 96000 + 100);
+    const auto o = onsets(x);
+    CHECK(o.size() == 5, "expected 5 onsets (4 + loop), got %zu", o.size());
+    const int expected[] = {0, 24000, 48000, 72000, 96000};
+    for (size_t k = 0; k < o.size() && k < 5; ++k) {
+        CHECK(o[k] == expected[k], "onset %zu at %d, expected %d", k, o[k], expected[k]);
+    }
+    CHECK(std::fabs(x[48000] - 0.5f) < 1e-4f, "velocity 0.5 gives %f", x[48000]);
+    CHECK(std::fabs(x[24000] - 1.0f) < 1e-4f, "velocity 1.0 gives %f", x[24000]);
+}
+
+static void testSwingAndLeadLag() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("hat", impulse()));
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(12, 0));       // off-beat 16th: swung
+    SongNote late = note(96, 0);
+    late.leadLag = -1.0f;                  // 5 ticks early
+    p.notes.push_back(late);
+    setupPatternMode(e, kit, p, 120.0f);
+    e.setGroove(0.5f, 0.0f, 0.0f);
+    e.play();
+    const auto o = onsets(render(e, 96000));
+    CHECK(o.size() == 2, "expected 2 onsets, got %zu", o.size());
+    if (o.size() == 2) {
+        CHECK(o[0] == 12 * 500 + 1500, "swing: onset %d, expected %d", o[0], 12 * 500 + 1500);
+        CHECK(o[1] == 96 * 500 - 2500, "lead: onset %d, expected %d", o[1], 96 * 500 - 2500);
+    }
+}
+
+static void testSongModeTimeline() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    auto song = std::make_shared<Song>();
+    song->bpm = 120.0f;
+    song->timelineEnabled = true;
+    SongPattern a;
+    a.length = 192;
+    a.notes.push_back(note(0, 0));
+    SongPattern b;
+    b.length = 96;                        // half bar
+    b.notes.push_back(note(0, 0));
+    b.notes.push_back(note(48, 0));
+    song->patterns = {a, b};
+    SongColumn c0, c1, c2;
+    c0.patterns = {0};
+    c1.patterns = {1};
+    c2.patterns = {0};
+    c2.bpm = 60.0f;                       // tempo marker on the third column
+    song->columns = {c0, c1, c2};
+    e.commitKit(kit);
+    e.commitSong(song);
+    e.setMaster(1.0f, false);
+    e.setMode(PlaybackMode::Song);
+    e.play();
+    // Column 0: 192 ticks at 500 f/t = 96000; column 1: 96 ticks = 48000 (notes at 96000, 120000);
+    // column 2 at 60 BPM starts at 144000.
+    const auto x = render(e, 150000 + 100);
+    const auto o = onsets(x);
+    const int expected[] = {0, 96000, 120000, 144000};
+    CHECK(o.size() == 4, "expected 4 onsets, got %zu", o.size());
+    for (size_t k = 0; k < o.size() && k < 4; ++k) {
+        CHECK(o[k] == expected[k], "song onset %zu at %d, expected %d", k, o[k], expected[k]);
+    }
+    const TransportInfo t = e.transport();
+    CHECK(t.column == 2, "column %d, expected 2", t.column);
+    CHECK(std::fabs(t.bpm - 60.0f) < 1e-3f, "bpm %f, expected 60", t.bpm);
+}
+
+static void testLayersAndMuteGroup() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    KitInstrument hat;
+    hat.name = "hat";
+    Component comp;
+    Layer soft, hard;
+    soft.sample = constant(0.25f, 20000);
+    soft.maxVelocity = 0.5f;
+    hard.sample = constant(0.75f, 20000);
+    hard.minVelocity = 0.5f;
+    comp.layers = {soft, hard};
+    hat.components.push_back(comp);
+    hat.params.applyVelocity = false;
+    hat.params.muteGroup = 1;
+    KitInstrument closed = instrument("closed", impulse(0.0f));
+    closed.params.muteGroup = 1;
+    kit->instruments = {hat, closed};
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0, 0.3f));   // soft layer
+    p.notes.push_back(note(4, 1, 1.0f));   // closes the hat (mute group) after 2000 frames
+    setupPatternMode(e, kit, p, 120.0f);
+    e.play();
+    const auto x = render(e, 12000);
+    CHECK(std::fabs(x[1000] - 0.25f) < 1e-3f, "soft layer level %f", x[1000]);
+    // Release of the default ADSR is 1000 frames: silent well before 6000.
+    CHECK(std::fabs(x[6000]) < 1e-3f, "muted by group, level %f", x[6000]);
+}
+
+static void testCompressor() {
+    Compressor c;
+    CompressorParams p;
+    p.enabled = true;
+    p.thresholdDb = -20.0f;
+    p.ratio = 4.0f;
+    p.kneeDb = 0.0f;
+    p.attackMs = 1.0f;
+    p.releaseMs = 50.0f;
+    c.prepare(kRate);
+    c.setParams(p);
+    std::vector<float> l(kRate), r(kRate);
+    for (int i = 0; i < kRate; ++i) l[i] = r[i] = (i % 2 == 0) ? 1.0f : -1.0f;   // 0 dBFS
+    const float gr = c.process(l.data(), r.data(), kRate);
+    // 20 dB over the threshold at 4:1 -> 15 dB of reduction.
+    CHECK(std::fabs(gr + 15.0f) < 0.2f, "gain reduction %f dB, expected -15", gr);
+    CHECK(std::fabs(gainToDb(std::fabs(l[kRate - 1])) + 15.0f) < 0.2f, "output level %f", l[kRate - 1]);
+}
+
+static void testReverbTail() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    KitInstrument ki = instrument("snare", impulse());
+    ki.reverb.enabled = true;
+    ki.reverb.wet = 0.5f;
+    ki.reverb.dry = 1.0f;
+    kit->instruments.push_back(ki);
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    setupPatternMode(e, kit, p, 120.0f);
+    e.play();
+    const auto x = render(e, 20000);
+    float tail = 0.0f;
+    for (int i = 4000; i < 20000; ++i) tail = std::max(tail, std::fabs(x[i]));
+    CHECK(tail > 1e-4f && tail < 0.5f, "reverb tail peak %f", tail);
+}
+
+static void testWavRoundTripAndRender(const std::string& dir) {
+    const std::string path = dir + "/h2test_roundtrip.wav";
+    {
+        WavWriter w;
+        CHECK(w.open(path, kRate, 24), "open wav for writing");
+        std::vector<float> l(1000), r(1000);
+        for (int i = 0; i < 1000; ++i) {
+            l[i] = std::sin(i * 0.05f) * 0.5f;
+            r[i] = -l[i];
+        }
+        CHECK(w.write(l.data(), r.data(), 1000), "write wav");
+        CHECK(w.close(), "close wav");
+    }
+    SampleLoadError err;
+    auto s = loadSampleFile(path, &err);
+    CHECK(s != nullptr && err == SampleLoadError::None, "reload wav");
+    if (s != nullptr) {
+        CHECK(s->frames == 1000, "frames %d", s->frames);
+        CHECK(s->isStereo(), "stereo");
+        CHECK(std::fabs(s->left[100] - std::sin(100 * 0.05f) * 0.5f) < 1e-4f, "sample value %f", s->left[100]);
+        CHECK(std::fabs(s->right[100] + s->left[100]) < 1e-4f, "right channel");
+    }
+
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    auto song = std::make_shared<Song>();
+    song->bpm = 120.0f;
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    p.notes.push_back(note(96, 0));
+    song->patterns.push_back(p);
+    SongColumn c;
+    c.patterns = {0};
+    song->columns = {c, c};
+    e.commitKit(kit);
+    e.commitSong(song);
+    RenderOptions o;
+    o.path = dir + "/h2test_render.wav";
+    o.sampleRate = 44100;
+    o.bitDepth = 16;
+    o.mode = PlaybackMode::Song;
+    o.tailSeconds = 0.0f;
+    o.stemsDir = dir;
+    const int rc = e.renderToFile(o);
+    CHECK(rc == 0, "render returned %d", rc);
+    auto rendered = loadSampleFile(o.path, &err);
+    CHECK(rendered != nullptr, "rendered file readable");
+    if (rendered != nullptr) {
+        // Two 4/4 bars at 120 BPM = 4 s = 176400 frames at 44.1 kHz.
+        CHECK(rendered->frames == 176400, "rendered frames %d, expected 176400", rendered->frames);
+        const auto o2 = onsets(rendered->left, 0.5f);
+        CHECK(o2.size() == 4, "rendered onsets %zu", o2.size());
+        if (o2.size() == 4) CHECK(o2[1] == 44100 && o2[2] == 88200, "positions %d %d", o2[1], o2[2]);
+    }
+    auto stem = loadSampleFile(dir + "/01_kick.wav", &err);
+    CHECK(stem != nullptr && stem->frames == 176400, "stem file");
+}
+
+static void testFlac(const std::string& path) {
+    SampleLoadError err;
+    auto s = loadSampleFile(path, &err);
+    CHECK(s != nullptr && s->frames > 0 && s->sampleRate == 44100, "flac decode %s", path.c_str());
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "/tmp";
+    testQuarterNotes();
+    testSwingAndLeadLag();
+    testSongModeTimeline();
+    testLayersAndMuteGroup();
+    testCompressor();
+    testReverbTail();
+    testWavRoundTripAndRender(dir);
+    if (argc > 2) testFlac(argv[2]);
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

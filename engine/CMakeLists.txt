@@ -1,0 +1,52 @@
+# Hydrogenoid audio engine (C++17). Built by Gradle for Android (Oboe) and for
+# the desktop app (miniaudio); also usable stand-alone for the engine tests:
+#   cmake -S engine -B build/engine -DH2_BUILD_TESTS=ON && cmake --build build/engine
+cmake_minimum_required(VERSION 3.22.1)
+project(h2engine C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 99)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(H2_BUILD_TESTS "Build the engine test program (desktop only)" OFF)
+
+set(H2_CORE_SOURCES
+    src/engine.cpp
+    src/sample.cpp
+    src/wav_writer.cpp
+    src/decoders.c
+)
+
+if(ANDROID)
+    add_library(h2engine SHARED ${H2_CORE_SOURCES} src/jni_bridge.cpp src/audio_device_oboe.cpp)
+    find_package(oboe REQUIRED CONFIG)
+    target_link_libraries(h2engine oboe::oboe android log)
+    target_compile_options(h2engine PRIVATE -O2 -Wall -Wno-unused-function)
+else()
+    add_library(h2engine SHARED ${H2_CORE_SOURCES} src/jni_bridge.cpp src/audio_device_miniaudio.cpp)
+    # JNI headers come from the JDK used by Gradle (JAVA_HOME); jni_md.h for
+    # Windows is provided here so that the DLL can be cross-compiled on Linux.
+    if(NOT H2_JNI_INCLUDE)
+        set(H2_JNI_INCLUDE "$ENV{JAVA_HOME}/include")
+    endif()
+    if(WIN32)
+        target_include_directories(h2engine PRIVATE ${H2_JNI_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR}/jni_win32)
+        target_link_options(h2engine PRIVATE -static -static-libgcc -static-libstdc++)
+        set_target_properties(h2engine PROPERTIES PREFIX "")
+    else()
+        target_include_directories(h2engine PRIVATE ${H2_JNI_INCLUDE} ${H2_JNI_INCLUDE}/linux)
+        target_link_libraries(h2engine PRIVATE dl pthread m)
+        target_link_options(h2engine PRIVATE -static-libgcc -static-libstdc++)
+    endif()
+    target_compile_options(h2engine PRIVATE -O2 -Wall -Wno-unused-function)
+
+    if(H2_BUILD_TESTS)
+        add_executable(h2engine_tests tests/engine_tests.cpp ${H2_CORE_SOURCES})
+        target_include_directories(h2engine_tests PRIVATE src)
+        target_link_libraries(h2engine_tests PRIVATE pthread m)
+        target_compile_options(h2engine_tests PRIVATE -O2 -Wall -Wno-unused-function)
+    endif()
+endif()

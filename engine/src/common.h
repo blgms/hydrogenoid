@@ -1,0 +1,99 @@
+// Hydrogenoid audio engine — shared helpers.
+// Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#pragma once
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+
+namespace h2 {
+
+// Hydrogen resolution: 48 ticks per quarter note, a 4/4 bar is 192 ticks.
+constexpr int kTicksPerQuarter = 48;
+constexpr int kTicksPerBar44 = 192;
+
+constexpr int kMaxInstruments = 128;
+constexpr int kMaxComponents = 8;
+constexpr int kMaxLayers = 32;
+constexpr int kMaxVoices = 128;
+constexpr int kMaxBlock = 512;           // internal processing block (frames)
+constexpr int kNoteQueueCapacity = 8192;
+
+// Hydrogen constants (AudioEngine.h, Note.cpp).
+constexpr float kLeadLagTicks = 5.0f;
+constexpr int kMaxTimeHumanizeFrames = 2000;
+constexpr float kHumanizeVelocitySD = 0.2f;
+constexpr float kHumanizeTimingSD = 0.3f;
+constexpr float kHumanizePitchSD = 0.4f;
+
+inline float dbToGain(float db) { return std::pow(10.0f, db * 0.05f); }
+inline float gainToDb(float g) { return 20.0f * std::log10(std::max(g, 1e-9f)); }
+
+template <typename T>
+inline T clampv(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// Hydrogen: pitch in semitones -> playback rate factor.
+inline double pitchToFactor(double semitones) { return std::pow(2.0, semitones / 12.0); }
+
+// Small, fast, deterministic PRNG (xorshift64*), usable on the audio thread.
+class Random {
+public:
+    explicit Random(uint64_t seed = 0x9E3779B97F4A7C15ull) : state_(seed ? seed : 1) {}
+    void seed(uint64_t s) { state_ = s ? s : 1; hasSpare_ = false; }
+    uint64_t next() {
+        state_ ^= state_ >> 12;
+        state_ ^= state_ << 25;
+        state_ ^= state_ >> 27;
+        return state_ * 2685821657736338717ull;
+    }
+    // Uniform in [0, 1).
+    float uniform() { return static_cast<float>((next() >> 40) * (1.0 / 16777216.0)); }
+    // Gaussian with mean 0 and the given standard deviation (Box-Muller).
+    float gaussian(float sd) {
+        if (hasSpare_) {
+            hasSpare_ = false;
+            return spare_ * sd;
+        }
+        float u, v, s;
+        do {
+            u = uniform() * 2.0f - 1.0f;
+            v = uniform() * 2.0f - 1.0f;
+            s = u * u + v * v;
+        } while (s >= 1.0f || s == 0.0f);
+        const float m = std::sqrt(-2.0f * std::log(s) / s);
+        spare_ = v * m;
+        hasSpare_ = true;
+        return u * m * sd;
+    }
+
+private:
+    uint64_t state_;
+    float spare_ = 0.0f;
+    bool hasSpare_ = false;
+};
+
+// Hydrogen's default pan law (RATIO_STRAIGHT_POLYGONAL): pan in [-1, 1].
+inline void panGains(float pan, float& left, float& right) {
+    pan = clampv(pan, -1.0f, 1.0f);
+    left = pan <= 0.0f ? 1.0f : 1.0f - pan;
+    right = pan >= 0.0f ? 1.0f : 1.0f + pan;
+}
+
+// Hydrogen "matryoshka" pan: the note pan moves inside the range left
+// around the instrument pan.
+inline float combinedPan(float instrumentPan, float notePan) {
+    return instrumentPan + notePan * (1.0f - std::fabs(instrumentPan));
+}
+
+// Atomic float helpers (lock-free on all supported targets).
+using AtomicFloat = std::atomic<float>;
+
+inline void atomicMax(AtomicFloat& a, float v) {
+    float cur = a.load(std::memory_order_relaxed);
+    while (v > cur && !a.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
+    }
+}
+
+} // namespace h2

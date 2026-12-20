@@ -1,0 +1,100 @@
+// Hydrogenoid audio engine — desktop output through miniaudio
+// (WASAPI on Windows; PulseAudio/PipeWire, ALSA or JACK on Linux; CoreAudio).
+// Backends are loaded at run time: no development package is needed.
+// Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#define MINIAUDIO_IMPLEMENTATION
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
+#define MA_NO_GENERATION
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_ENGINE
+#include "../third_party/miniaudio.h"
+
+#include <atomic>
+#include <chrono>
+#include <mutex>
+
+#include "audio_device.h"
+#include "engine.h"
+
+namespace h2 {
+namespace {
+
+class MiniaudioDevice : public AudioDevice {
+public:
+    MiniaudioDevice(Engine* engine, int bufferFrames) : engine_(engine), requestedBuffer_(bufferFrames) {}
+
+    ~MiniaudioDevice() override { stop(); }
+
+    bool start() override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (initialized_) return true;
+        ma_device_config config = ma_device_config_init(ma_device_type_playback);
+        config.playback.format = ma_format_f32;
+        config.playback.channels = 2;
+        config.sampleRate = static_cast<ma_uint32>(engine_->sampleRate());
+        config.periodSizeInFrames = static_cast<ma_uint32>(requestedBuffer_ > 0 ? requestedBuffer_ : 256);
+        config.performanceProfile = ma_performance_profile_low_latency;
+        config.noPreSilencedOutputBuffer = MA_TRUE;   // the engine writes every frame
+        config.dataCallback = &MiniaudioDevice::callback;
+        config.pUserData = this;
+        if (ma_device_init(nullptr, &config, &device_) != MA_SUCCESS) return false;
+        if (ma_device_start(&device_) != MA_SUCCESS) {
+            ma_device_uninit(&device_);
+            return false;
+        }
+        initialized_ = true;
+        return true;
+    }
+
+    void stop() override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!initialized_) return;
+        ma_device_uninit(&device_);
+        initialized_ = false;
+    }
+
+    bool isRunning() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return initialized_ && ma_device_is_started(&device_);
+    }
+
+    int bufferFrames() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return initialized_ ? static_cast<int>(device_.playback.internalPeriodSizeInFrames) : 0;
+    }
+
+    std::string description() const override {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!initialized_) return "miniaudio (arrêté)";
+        std::string backend = ma_get_backend_name(device_.pContext->backend);
+        return backend + " — " + std::string(device_.playback.name) + ", " +
+               std::to_string(device_.sampleRate) + " Hz, période " +
+               std::to_string(device_.playback.internalPeriodSizeInFrames) + " trames";
+    }
+
+private:
+    static void callback(ma_device* device, void* output, const void*, ma_uint32 frames) {
+        auto* self = static_cast<MiniaudioDevice*>(device->pUserData);
+        const auto t0 = std::chrono::steady_clock::now();
+        self->engine_->process(static_cast<float*>(output), static_cast<int>(frames));
+        const double used = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        const double available = static_cast<double>(frames) / std::max<ma_uint32>(1, device->sampleRate);
+        self->engine_->setCpuLoad(static_cast<float>(used / available));
+    }
+
+    Engine* engine_;
+    int requestedBuffer_;
+    mutable std::mutex mutex_;
+    ma_device device_{};
+    bool initialized_ = false;
+};
+
+} // namespace
+
+std::unique_ptr<AudioDevice> createAudioDevice(Engine* engine, int bufferFrames) {
+    return std::make_unique<MiniaudioDevice>(engine, bufferFrames);
+}
+
+} // namespace h2

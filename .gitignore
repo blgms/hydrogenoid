@@ -1,13 +1,15 @@
 *.iml
 .gradle
+.kotlin
 /local.properties
+local.properties
 /.idea
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
-local.properties
-
-# Fichiers générés par les builds
-app/build/
+# Clé de signature locale (jamais publiée)
+*.jks
+*.keystore
+keystore.properties

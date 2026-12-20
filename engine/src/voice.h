@@ -1,0 +1,226 @@
+// Hydrogenoid audio engine — a playing note (one per instrument component).
+// The envelope, filter, pan and gain staging follow Hydrogen 1.2's Sampler so
+// that songs sound the same as on the desktop.
+// Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
+#pragma once
+
+#include <cmath>
+
+#include "common.h"
+#include "sample.h"
+
+namespace h2 {
+
+// Hydrogen's exponential ADSR (Basics/Adsr.cpp), evaluated per output frame.
+// Times are expressed in frames of the sample (Hydrogen units) and advance by
+// `step` sample frames per output frame.
+class Adsr {
+public:
+    enum class State { Attack, Decay, Sustain, Release, Idle };
+
+    void start(float attack, float decay, float sustain, float release, float step) {
+        attack_ = clampv(attack, 0.0f, 100000.0f);
+        decay_ = clampv(decay, 0.0f, 100000.0f);
+        sustain_ = clampv(sustain, 0.0f, 1.0f);
+        release_ = clampv(release, 256.0f, 100256.0f);
+        step_ = step > 0.0f ? step : 1.0f;
+        enter(State::Attack);
+    }
+
+    float next() {
+        switch (state_) {
+        case State::Attack:
+            if (framesInState_ >= attack_) {
+                enter(State::Decay);
+                return next();
+            }
+            value_ = kAttackInit - q_;
+            q_ *= factor_;
+            framesInState_ += step_;
+            return value_;
+        case State::Decay:
+            if (framesInState_ >= decay_) {
+                enter(State::Sustain);
+                return next();
+            }
+            value_ = (q_ - kDecayXOffset) * (1.0f - sustain_) + sustain_;
+            q_ *= factor_;
+            framesInState_ += step_;
+            return value_;
+        case State::Sustain:
+            value_ = sustain_;
+            return value_;
+        case State::Release:
+            if (framesInState_ >= release_) {
+                enter(State::Idle);
+                return 0.0f;
+            }
+            value_ = (q_ - kDecayXOffset) * releaseValue_;
+            q_ *= factor_;
+            framesInState_ += step_;
+            return value_;
+        case State::Idle:
+        default:
+            value_ = 0.0f;
+            return 0.0f;
+        }
+    }
+
+    void release() {
+        if (state_ == State::Idle || state_ == State::Release) return;
+        releaseValue_ = value_;
+        enter(State::Release);
+    }
+
+    State state() const { return state_; }
+    bool idle() const { return state_ == State::Idle; }
+
+private:
+    static constexpr float kAttackExponent = 0.038515241777294117f;
+    static constexpr float kAttackInit = 1.039835771720117430f;
+    static constexpr float kDecayExponent = 0.044796211247505179f;
+    static constexpr float kDecayInit = 1.046934808452493870f;
+    static constexpr float kDecayXOffset = 0.046934663351557632f;
+
+    void enter(State s) {
+        state_ = s;
+        framesInState_ = 0.0f;
+        switch (s) {
+        case State::Attack:
+            q_ = kAttackInit;
+            factor_ = attack_ > 0.0f ? std::pow(kAttackExponent, step_ / attack_) : 1.0f;
+            value_ = 0.0f;
+            break;
+        case State::Decay:
+            q_ = kDecayInit;
+            factor_ = decay_ > 0.0f ? std::pow(kDecayExponent, step_ / decay_) : 1.0f;
+            break;
+        case State::Release:
+            q_ = kDecayInit;
+            factor_ = std::pow(kDecayExponent, step_ / release_);
+            break;
+        default:
+            break;
+        }
+    }
+
+    State state_ = State::Idle;
+    float attack_ = 0.0f, decay_ = 0.0f, sustain_ = 1.0f, release_ = 1000.0f;
+    float step_ = 1.0f;
+    float framesInState_ = 0.0f;
+    float q_ = kAttackInit;
+    float factor_ = 1.0f;
+    float value_ = 0.0f;
+    float releaseValue_ = 0.0f;
+};
+
+struct Voice {
+    bool active = false;
+    int instrument = -1;
+    int component = 0;
+    long long age = 0;               // start order, for voice stealing
+    const Sample* sample = nullptr;
+    double position = 0.0;           // in sample frames
+    double step = 1.0;               // sample frames per output frame
+    float gainL = 0.0f, gainR = 0.0f;  // recomputed each block from baseGain, pans
+    float baseGain = 1.0f;             // velocity * layer * instrument * component gains
+    float notePan = 0.0f;
+    int startOffset = 0;             // frames to wait in the current block
+    long long lengthFrames = -1;     // custom note length (output frames), -1 = whole sample
+    long long playedFrames = 0;
+    Adsr adsr;
+    bool filterActive = false;
+    float cutoff = 1.0f, resonance = 0.0f;
+    float lpL = 0.0f, lpR = 0.0f, bpL = 0.0f, bpR = 0.0f;
+
+    // Renders up to `frames` frames, adding into the instrument bus.
+    // Returns false once the voice is finished.
+    bool render(float* busL, float* busR, int frames) {
+        if (!active) return false;
+        int begin = 0;
+        if (startOffset > 0) {
+            if (startOffset >= frames) {
+                startOffset -= frames;
+                return true;
+            }
+            begin = startOffset;
+            startOffset = 0;
+        }
+
+        const float* dl = sample->dataL();
+        const float* dr = sample->dataR();
+        const int n = sample->frames;
+        const bool exact = step == 1.0;
+
+        for (int i = begin; i < frames; ++i) {
+            if (lengthFrames >= 0 && playedFrames >= lengthFrames &&
+                adsr.state() != Adsr::State::Release && !adsr.idle()) {
+                adsr.release();
+            }
+
+            float l = 0.0f, r = 0.0f;
+            const bool inSample = position < static_cast<double>(n);
+            if (inSample) {
+                const int p = static_cast<int>(position);
+                if (exact) {
+                    l = dl[p];
+                    r = dr[p];
+                } else {
+                    const float f = static_cast<float>(position - p);
+                    l = hermite(dl, p, n, f);
+                    r = (dr == dl) ? l : hermite(dr, p, n, f);
+                }
+            } else if (!(filterActive && filterRinging())) {
+                active = false;
+                return false;
+            }
+
+            const float env = adsr.next();
+            l *= env;
+            r *= env;
+
+            if (filterActive) {
+                // Hydrogen's resonant low-pass (Note::compute_lr_values).
+                bpL = resonance * bpL + cutoff * (l - lpL);
+                lpL += cutoff * bpL;
+                bpR = resonance * bpR + cutoff * (r - lpR);
+                lpR += cutoff * bpR;
+                l = lpL;
+                r = lpR;
+            }
+
+            busL[i] += l * gainL;
+            busR[i] += r * gainR;
+
+            position += step;
+            ++playedFrames;
+            if (adsr.idle()) {
+                active = false;
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    bool filterRinging() const {
+        const float limit = 0.001f;
+        return std::fabs(lpL) > limit || std::fabs(lpR) > limit || std::fabs(bpL) > limit ||
+               std::fabs(bpR) > limit;
+    }
+
+    // 4-point Hermite interpolation with zero padding outside the sample.
+    static inline float hermite(const float* d, int p, int n, float f) {
+        const float xm1 = p >= 1 ? d[p - 1] : 0.0f;
+        const float x0 = d[p];
+        const float x1 = p + 1 < n ? d[p + 1] : 0.0f;
+        const float x2 = p + 2 < n ? d[p + 2] : 0.0f;
+        const float c0 = x0;
+        const float c1 = 0.5f * (x1 - xm1);
+        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+        return ((c3 * f + c2) * f + c1) * f + c0;
+    }
+};
+
+} // namespace h2
