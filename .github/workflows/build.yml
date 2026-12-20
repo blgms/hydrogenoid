@@ -18,8 +18,8 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
-      - name: Install NDK
-        run: sdkmanager "ndk;26.1.10909125"
+      - name: Install NDK and CMake
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
 
       - name: Build debug APK
         run: ./gradlew assembleDebug

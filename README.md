@@ -39,12 +39,28 @@ L'APK est généré dans `app/build/outputs/apk/debug/`.
 
 ## Feuille de route
 
-Voir [docs/cadrage.md](docs/cadrage.md) pour le découpage complet en lots. En cours :
+Voir [docs/cadrage.md](docs/cadrage.md) pour le découpage complet en lots.
+
+Lots livrés :
 
 - **Lot 0** — socle du projet (présentation, licence, structure Gradle, CI) ✔
-- **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer
+- **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer ✔
+
+Lots à venir :
+
 - Lot 2 — séquenceur de patterns (grille, signatures, longueurs variables)
 - Lot 3 — mode chanson
 - Lot 4 — format .h2song (lecture/écriture)
 - Lot 5 — import de kits en ligne et depuis fichiers locaux
 - Lot 6 — MIDI
+
+## Limites connues du lot 1
+
+- Samples **WAV uniquement** (PCM 16/24/32 bits et float 32) ; le FLAC utilisé par
+  de nombreux kits Hydrogen n'est pas encore supporté.
+- Les réglages du mixer ne sont pas persistés entre deux lancements.
+- Limites du moteur : 32 instruments, 8 couches de vélocité par instrument, 24 voix.
+- ABIs compilées : `arm64-v8a` et `x86_64`.
+- Un kit de démonstration synthétisé (`tools/generate_demo_kit.py`) est embarqué ;
+  l'import de kits personnels se fait via le bouton « Importer un kit » (dossier
+  contenant un `drumkit.xml` et ses samples).

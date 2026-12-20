@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/mixerName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textStyle="bold" />
+
+        <CheckBox
+            android:id="@+id/mixerMute"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/mute" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/volume"
+        android:textAppearance="?attr/textAppearanceBodySmall" />
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/mixerVolume"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:value="1"
+        android:valueFrom="0"
+        android:valueTo="1.5"
+        android:stepSize="0.05" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/pan"
+        android:textAppearance="?attr/textAppearanceBodySmall" />
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/mixerPan"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:value="0"
+        android:valueFrom="-1"
+        android:valueTo="1"
+        android:stepSize="0.05" />
+
+</LinearLayout>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<drumkit_info xmlns="http://www.hydrogen-music.org/drumkit">
+ <formatVersion>2</formatVersion>
+ <name>Kit de test</name>
+ <author>Testeur</author>
+ <license>MIT</license>
+ <instrumentList>
+  <instrument>
+   <id>0</id>
+   <name>Grosse caisse</name>
+   <volume>0.8</volume>
+   <isMuted>false</isMuted>
+   <pan_L>1</pan_L>
+   <pan_R>0.5</pan_R>
+   <gain>1</gain>
+   <applyVelocity>true</applyVelocity>
+   <instrumentComponent>
+    <name>Main</name>
+    <layer>
+     <filename>kick_soft.wav</filename>
+     <min>0</min>
+     <max>0.5</max>
+     <gain>0.9</gain>
+    </layer>
+    <layer>
+     <filename>kick_hard.wav</filename>
+     <min>0.5</min>
+     <max>1</max>
+     <gain>1</gain>
+    </layer>
+   </instrumentComponent>
+  </instrument>
+  <instrument>
+   <id>1</id>
+   <name>Claire</name>
+   <instrumentComponent>
+    <layer>
+     <filename>snare.wav</filename>
+     <min>0</min>
+     <max>1</max>
+     <gain>1</gain>
+    </layer>
+   </instrumentComponent>
+  </instrument>
+ </instrumentList>
+</drumkit_info>
