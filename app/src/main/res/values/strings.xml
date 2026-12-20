@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hydrogenoid</string>
+    <string name="lot0_status">Hydrogenoid — socle du projet (lot 0).\nLe moteur audio arrive au lot 1.</string>
+</resources>

@@ -1,0 +1,50 @@
+# Hydrogenoid
+
+Application Android de boîte à rythmes inspirée du logiciel [Hydrogen](https://github.com/hydrogen-music/hydrogen),
+avec une interface tactile pensée pour smartphone (pads vélocité-sensibles et grille de séquenceur).
+
+Hydrogenoid est une **réécriture from scratch** : le moteur audio est réimplémenté en Kotlin/C++
+(Oboe) et les formats de fichiers d'Hydrogen sont réimplémentés à l'identique, sans réutiliser
+le code source d'Hydrogen.
+
+## Fonctionnalités visées
+
+- Support des fichiers **.h2song** et du standard **MIDI**
+- Import de kits de batterie depuis la liste du site hydrogen-music.org et depuis des fichiers locaux
+- Signatures rythmiques, longueurs de patterns variables et construction de chansons
+  à la manière d'Hydrogen
+- Interface tactile adaptée à un smartphone Android
+
+## Licence
+
+GPLv2 ou (à votre option) toute version ultérieure — comme Hydrogen lui-même.
+Voir [LICENSE](LICENSE).
+
+## Structure du projet
+
+- `app/` — application Android (Kotlin, une activité, moteur audio natif C++/Oboe via JNI)
+- `docs/` — documents de cadrage et de conception
+- `tools/` — scripts utilitaires (génération du kit de démonstration, etc.)
+
+## Construction
+
+Prérequis : JDK 17, SDK Android (plateforme 34, build-tools 34.0.0, NDK 26.1.10909125).
+
+```bash
+./gradlew assembleDebug        # construit l'APK debug
+./gradlew testDebugUnitTest    # lance les tests unitaires JVM
+```
+
+L'APK est généré dans `app/build/outputs/apk/debug/`.
+
+## Feuille de route
+
+Voir [docs/cadrage.md](docs/cadrage.md) pour le découpage complet en lots. En cours :
+
+- **Lot 0** — socle du projet (présentation, licence, structure Gradle, CI) ✔
+- **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer
+- Lot 2 — séquenceur de patterns (grille, signatures, longueurs variables)
+- Lot 3 — mode chanson
+- Lot 4 — format .h2song (lecture/écriture)
+- Lot 5 — import de kits en ligne et depuis fichiers locaux
+- Lot 6 — MIDI
