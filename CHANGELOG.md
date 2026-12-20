@@ -7,7 +7,67 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
-Rien pour l'instant : cadrage en cours (voir HISTORIQUE.md, session du 2026-12-20).
+Rien pour l'instant.
+
+## [0.3.0] - 2026-12-20
+
+Refonte complète : une seule base de code pour **Android et PC (Linux, Windows)**.
+
+### Ajouté
+
+- **Version PC** (Linux, Windows) en plus de l'APK Android, avec la même interface.
+- **Séquenceur de patterns** : grille tactile, notes colorées selon la vélocité (comme
+  Hydrogen), signatures (4/4, 3/4, 7/8…), résolutions 1/4 à 1/64 et triolets, zoom,
+  règle d'édition vélocité / panoramique / décalage (lead-lag) / probabilité, propriétés
+  par note (longueur, hauteur, note-off), remplissage et effacement de ligne, alignement
+  sur la grille, patterns empilés, changement de pattern en fin de boucle.
+- **Mode chanson** : séquence de patterns (plusieurs par colonne), boucle, timeline de
+  tempo (changements de tempo par colonne), insertion/duplication/suppression de colonnes,
+  lecture depuis n'importe quelle colonne.
+- **Fichiers .h2song** : lecture des versions 0.9.3 à 2.0 d'Hydrogen, écriture au format
+  1.2.7 (aller-retour sans perte) ; **.h2pattern** en lecture et écriture ;
+  **.h2drumkit** en export ; sauvegarde automatique et reprise de session.
+- **MIDI** : export de fichiers standard (une piste par instrument, canal 10, tempos),
+  import de fichiers de batterie (une mesure = un pattern, mesures identiques partagées,
+  association des notes par note MIDI puis par nom General MIDI) ; entrée MIDI temps réel
+  (pads de la DR-101 en USB), apprentissage de note, filtre de canal ; **synchro d'horloge
+  MIDI** (tempo, Start/Stop/Continue, position) avec réglage de décalage.
+- **Mixeur** : compresseur (seuil, taux, attaque, relâchement, genou, gain, réduction
+  affichée) et **réverb** (taille, amortissement, niveau, son direct, largeur, pré-délai)
+  **par piste**, vu-mètres, maître avec **limiteur**, swing et humanisation (temps,
+  vélocité), volume du métronome.
+- **Pads 4×4** multitouche (disposition de la DR-101), vélocité selon la hauteur de frappe
+  ou fixe, **enregistrement en direct** quantifié.
+- **Export WAV** stéréo 44,1 / 48 / 96 kHz, 16 / 24 / 32 bits flottants, avec traîne
+  réglable, répétitions, métronome facultatif et **pistes séparées** par instrument.
+- **Instrument** : enveloppe ADSR, filtre passe-bas résonant, hauteur (fixe et aléatoire),
+  gain, groupes d'étouffement, stop note, choix de l'échantillon (vélocité, tour de rôle,
+  aléatoire), note MIDI.
+- Lecture des échantillons **FLAC, OGG et AIFF** en plus du WAV ; échantillons stéréo.
+- Kits **GMRockKit** et **TR808EmulationKit** fournis ; sur PC, les kits d'une installation
+  d'Hydrogen sont visibles.
+- Chanson de démonstration « Démo Hydrogenoid ».
+- PC : ligne de commande (`--render`, `--to-midi`, `--selftest`), raccourcis clavier,
+  archives portables Linux et Windows (Java inclus).
+- Annuler / rétablir (200 étapes) ; tap tempo.
+
+### Modifié
+
+- Moteur audio entièrement réécrit (C++ partagé Android/PC), fidèle au sampler
+  d'Hydrogen 1.2 : enveloppe, filtre, loi de panoramique, couches de vélocité, humanisation,
+  swing, lead/lag, probabilité ; précis à l'échantillon, sans verrou dans le fil audio,
+  128 voix, rééchantillonnage d'Hermite à la lecture.
+- Interface réécrite en Compose, inspirée des couleurs et de la disposition d'Hydrogen,
+  adaptée au téléphone (portrait/paysage) et au PC.
+- Android : APK signé avec une clé de projet ; cible Android 16 (API 36), minimum Android 7.
+
+### Corrigé
+
+- Les panoramiques des kits au format Hydrogen 1.2 (`<pan>`) sont maintenant lus.
+- Plus de mélange en mono des échantillons stéréo.
+- Plus de risque de lecture de mémoire libérée lors d'un changement de kit pendant la lecture.
+- Plus de craquements dus au verrou dans le fil audio ; polyphonie passée de 24 à 128 voix
+  (le vol de voix, qui coupe la note la plus ancienne, devient rare).
 
 ## [0.2.3] - 2026-12-20 (base existante `blgms/hydrogenoid`)
 
