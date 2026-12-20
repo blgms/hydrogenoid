@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.view.View
 import android.widget.Button
@@ -22,6 +24,7 @@ import org.hydrogenoid.app.drumkit.KitArchiveExtractor
 import org.hydrogenoid.app.drumkit.PanMapping
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
+import org.hydrogenoid.app.ui.SequencerView
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -31,11 +34,25 @@ class MainActivity : AppCompatActivity() {
     private lateinit var kitNameText: TextView
     private lateinit var padsRecycler: RecyclerView
     private lateinit var mixerRecycler: RecyclerView
+    private lateinit var sequencerContainer: View
     private lateinit var padsAdapter: PadsAdapter
     private lateinit var mixerAdapter: MixerAdapter
+    private lateinit var sequencerView: SequencerView
 
     private var currentKit: Drumkit? = null
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val transportHandler = Handler(Looper.getMainLooper())
+    private val transportPoller = object : Runnable {
+        override fun run() {
+            sequencerView.setPlayingStep(audioEngine.currentStep())
+            if (audioEngine.isSequencerPlaying()) {
+                transportHandler.postDelayed(this, TRANSPORT_POLL_MS)
+            } else {
+                sequencerView.setPlayingStep(-1)
+                sequencerView.setPlaying(false)
+            }
+        }
+    }
 
     private val importFolderLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -54,6 +71,7 @@ class MainActivity : AppCompatActivity() {
         kitNameText = findViewById(R.id.kitNameText)
         padsRecycler = findViewById(R.id.padsRecycler)
         mixerRecycler = findViewById(R.id.mixerRecycler)
+        sequencerContainer = findViewById(R.id.sequencerContainer)
 
         audioEngine = AudioEngine(detectSampleRate())
         if (!audioEngine.start()) {
@@ -78,6 +96,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.buttonPads).setOnClickListener { showPads() }
         findViewById<Button>(R.id.buttonMixer).setOnClickListener { showMixer() }
+        findViewById<Button>(R.id.buttonSequencer).setOnClickListener { showSequencer() }
         findViewById<Button>(R.id.buttonImportKit).setOnClickListener {
             importFolderLauncher.launch(null)
         }
@@ -88,11 +107,38 @@ class MainActivity : AppCompatActivity() {
             audioEngine.setMasterVolume(value)
         }
 
+        sequencerView = SequencerView(this).also { view ->
+            (sequencerContainer as android.widget.FrameLayout).addView(view)
+            view.listener = object : SequencerView.Listener {
+                override fun onTempoChanged(bpm: Float) {
+                    audioEngine.setTempo(bpm)
+                }
+
+                override fun onPlayRequested() {
+                    uploadPattern()
+                    audioEngine.startSequencer()
+                    startTransportPolling()
+                }
+
+                override fun onStopRequested() {
+                    audioEngine.stopSequencer()
+                    stopTransportPolling()
+                    sequencerView.setPlayingStep(-1)
+                }
+
+                override fun onPatternChanged() {
+                    uploadPattern()
+                }
+            }
+        }
+
         showPads()
         loadDemoKit()
     }
 
     override fun onDestroy() {
+        stopTransportPolling()
+        audioEngine.stopSequencer()
         audioEngine.stop()
         audioEngine.release()
         ioExecutor.shutdown()
@@ -108,11 +154,38 @@ class MainActivity : AppCompatActivity() {
     private fun showPads() {
         padsRecycler.visibility = View.VISIBLE
         mixerRecycler.visibility = View.GONE
+        sequencerContainer.visibility = View.GONE
     }
 
     private fun showMixer() {
         padsRecycler.visibility = View.GONE
         mixerRecycler.visibility = View.VISIBLE
+        sequencerContainer.visibility = View.GONE
+    }
+
+    private fun showSequencer() {
+        padsRecycler.visibility = View.GONE
+        mixerRecycler.visibility = View.GONE
+        sequencerContainer.visibility = View.VISIBLE
+    }
+
+    /** Recopie le pattern courant dans le moteur natif. */
+    private fun uploadPattern() {
+        val pattern = sequencerView.currentPattern ?: return
+        audioEngine.clearPattern()
+        audioEngine.setPatternLength(pattern.totalSteps)
+        pattern.forEachNote { step, instrumentIndex, velocity ->
+            audioEngine.setStepNote(step, pattern.instrumentIds[instrumentIndex], velocity)
+        }
+    }
+
+    private fun startTransportPolling() {
+        transportHandler.removeCallbacks(transportPoller)
+        transportHandler.post(transportPoller)
+    }
+
+    private fun stopTransportPolling() {
+        transportHandler.removeCallbacks(transportPoller)
     }
 
     private fun loadDemoKit() {
@@ -136,6 +209,10 @@ class MainActivity : AppCompatActivity() {
             kitNameText.text = kit.name
             padsAdapter.instruments = kit.instruments
             mixerAdapter.instruments = kit.instruments
+            audioEngine.stopSequencer()
+            stopTransportPolling()
+            sequencerView.setKit(kit.instruments.map { it.id to it.name })
+            uploadPattern()
             if (errors.isNotEmpty()) {
                 Toast.makeText(
                     this,
@@ -297,5 +374,6 @@ class MainActivity : AppCompatActivity() {
         private const val DEMO_KIT_NAME = "demo"
         private const val DRUMKIT_XML = "drumkit.xml"
         private const val MAX_KIT_DEPTH = 3
+        private const val TRANSPORT_POLL_MS = 60L
     }
 }

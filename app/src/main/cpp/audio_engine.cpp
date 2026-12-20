@@ -43,6 +43,15 @@ struct Voice {
     bool active = false;
 };
 
+constexpr int kMaxSteps = 256;
+
+// Une étape du séquenceur : au plus une note par instrument.
+struct Step {
+    int count = 0;
+    int instruments[kMaxInstruments];
+    float velocities[kMaxInstruments];
+};
+
 // Lecteur WAV minimal : PCM 16/24/32 bits et float 32 bits, mono ou stéréo
 // (downmix en mono), ré-échantillonné linéairement vers le taux du flux.
 class WavLoader {
@@ -171,9 +180,69 @@ public:
 
 class Engine : public oboe::AudioStreamCallback {
 public:
-    explicit Engine(int32_t sampleRate) : sampleRate_(sampleRate) {}
+    explicit Engine(int32_t sampleRate) : sampleRate_(sampleRate) {
+        stepFrames_ = computeStepFrames(bpm_);
+    }
 
     ~Engine() override { stop(); }
+
+    float computeStepFrames(float bpm) const {
+        // Une étape = une double-croche (un quarter / 4).
+        return sampleRate_ * 60.0f / (bpm * 4.0f);
+    }
+
+    // Déclenche une note ; mutex_ doit être tenu par l'appelant.
+    void triggerLocked(int instrumentId, float velocity) {
+        if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+        Instrument& instrument = instruments_[instrumentId];
+        if (instrument.muted) return;
+
+        // Couche dont la plage [min, max) contient la vélocité.
+        Layer* selected = nullptr;
+        for (int i = 0; i < instrument.layerCount; i++) {
+            Layer& layer = instrument.layers[i];
+            if (!layer.loaded) continue;
+            if (velocity >= layer.minVelocity && velocity < layer.maxVelocity) {
+                selected = &layer;
+                break;
+            }
+        }
+        if (selected == nullptr) {
+            // Hors de toutes les plages : couche à la plage la plus proche.
+            float bestDistance = 0.0f;
+            for (int i = 0; i < instrument.layerCount; i++) {
+                Layer& layer = instrument.layers[i];
+                if (!layer.loaded) continue;
+                const float distance = velocity < layer.minVelocity
+                    ? layer.minVelocity - velocity
+                    : velocity - layer.maxVelocity;
+                if (selected == nullptr || distance < bestDistance) {
+                    selected = &layer;
+                    bestDistance = distance;
+                }
+            }
+        }
+        if (selected == nullptr || selected->samples.empty()) return;
+
+        const float velocityGain = instrument.applyVelocity ? velocity : 1.0f;
+        const float baseGain = instrument.volume * instrument.gain * selected->gain * velocityGain;
+
+        Voice& voice = voices_[nextVoice_];
+        nextVoice_ = (nextVoice_ + 1) % kMaxVoices;
+        voice.data = selected->samples.data();
+        voice.frameCount = (int32_t) selected->samples.size();
+        voice.position = 0.0f;
+        voice.leftGain = baseGain * instrument.panL;
+        voice.rightGain = baseGain * instrument.panR;
+        voice.active = true;
+    }
+
+    void fireStepLocked(int step) {
+        const Step& s = steps_[step];
+        for (int i = 0; i < s.count; i++) {
+            triggerLocked(s.instruments[i], s.velocities[i]);
+        }
+    }
 
     bool start() {
         oboe::AudioStreamBuilder builder;
@@ -202,24 +271,34 @@ public:
                                           int32_t numFrames) override {
         float* output = static_cast<float*>(audioData);
         std::lock_guard<std::mutex> lock(mutex_);
-        std::memset(output, 0, sizeof(float) * numFrames * 2);
 
-        for (auto& voice : voices_) {
-            if (!voice.active) continue;
-            for (int32_t f = 0; f < numFrames; f++) {
+        for (int32_t f = 0; f < numFrames; f++) {
+            // Transport : déclenchement des notes à la frame près.
+            if (playing_ && totalSteps_ > 0) {
+                if (framesToNextStep_ <= 0.0f) {
+                    fireStepLocked(currentStep_);
+                    currentStepUi_ = currentStep_;
+                    currentStep_ = (currentStep_ + 1) % totalSteps_;
+                    framesToNextStep_ += stepFrames_;
+                }
+                framesToNextStep_ -= 1.0f;
+            }
+
+            float left = 0.0f;
+            float right = 0.0f;
+            for (auto& voice : voices_) {
+                if (!voice.active) continue;
                 if (voice.position >= voice.frameCount) {
                     voice.active = false;
-                    break;
+                    continue;
                 }
                 const float s = voice.data[(int32_t) voice.position];
-                output[2 * f] += s * voice.leftGain;
-                output[2 * f + 1] += s * voice.rightGain;
+                left += s * voice.leftGain;
+                right += s * voice.rightGain;
                 voice.position += 1.0f;
             }
-        }
-
-        for (int32_t i = 0; i < numFrames * 2; i++) {
-            output[i] = std::tanh(output[i] * masterVolume_);
+            output[2 * f] = std::tanh(left * masterVolume_);
+            output[2 * f + 1] = std::tanh(right * masterVolume_);
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -231,6 +310,16 @@ public:
     int32_t sampleRate_;
     oboe::AudioStream* stream_ = nullptr;
     int nextVoice_ = 0;
+
+    // Transport du séquenceur (protégé par mutex_).
+    Step steps_[kMaxSteps];
+    int totalSteps_ = 0;
+    bool playing_ = false;
+    int currentStep_ = 0;
+    int currentStepUi_ = -1;
+    float framesToNextStep_ = 0.0f;
+    float stepFrames_ = 0.0f;
+    float bpm_ = 120.0f;
 };
 
 Engine* fromHandle(jlong handle) {
@@ -323,46 +412,98 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeTrigger(JNIEnv*, jclass, jlong 
                                                          jint instrumentId, jfloat velocity) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->triggerLocked(instrumentId, velocity);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetTempo(JNIEnv*, jclass, jlong handle,
+                                                          jfloat bpm) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->bpm_ = std::min(400.0f, std::max(20.0f, bpm));
+    engine->stepFrames_ = engine->computeStepFrames(engine->bpm_);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    for (auto& step : engine->steps_) step.count = 0;
+    engine->totalSteps_ = 0;
+    engine->currentStep_ = 0;
+    engine->currentStepUi_ = -1;
+    engine->framesToNextStep_ = 0.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPatternLength(JNIEnv*, jclass, jlong handle,
+                                                                  jint totalSteps) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->totalSteps_ = std::min(kMaxSteps, std::max(0, (int) totalSteps));
+    if (engine->currentStep_ >= engine->totalSteps_) engine->currentStep_ = 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetStepNote(JNIEnv*, jclass, jlong handle,
+                                                             jint step, jint instrumentId,
+                                                             jfloat velocity) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (step < 0 || step >= engine->totalSteps_ || step >= kMaxSteps) return;
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
-    Instrument& instrument = engine->instruments_[instrumentId];
-    if (instrument.muted) return;
-
-    // Couche dont la plage [min, max) contient la vélocité.
-    Layer* selected = nullptr;
-    for (int i = 0; i < instrument.layerCount; i++) {
-        Layer& layer = instrument.layers[i];
-        if (!layer.loaded) continue;
-        if (velocity >= layer.minVelocity && velocity < layer.maxVelocity) {
-            selected = &layer;
-            break;
-        }
+    Step& s = engine->steps_[step];
+    int index = -1;
+    for (int i = 0; i < s.count; i++) {
+        if (s.instruments[i] == instrumentId) { index = i; break; }
     }
-    if (selected == nullptr) {
-        // Hors de toutes les plages : couche à la plage la plus proche.
-        float bestDistance = 0.0f;
-        for (int i = 0; i < instrument.layerCount; i++) {
-            Layer& layer = instrument.layers[i];
-            if (!layer.loaded) continue;
-            const float distance = velocity < layer.minVelocity
-                ? layer.minVelocity - velocity
-                : velocity - layer.maxVelocity;
-            if (selected == nullptr || distance < bestDistance) {
-                selected = &layer;
-                bestDistance = distance;
-            }
+    if (velocity <= 0.0f) {
+        if (index >= 0) {
+            s.instruments[index] = s.instruments[s.count - 1];
+            s.velocities[index] = s.velocities[s.count - 1];
+            s.count--;
         }
+        return;
     }
-    if (selected == nullptr || selected->samples.empty()) return;
+    if (index >= 0) {
+        s.velocities[index] = velocity;
+    } else if (s.count < kMaxInstruments) {
+        s.instruments[s.count] = instrumentId;
+        s.velocities[s.count] = velocity;
+        s.count++;
+    }
+}
 
-    const float velocityGain = instrument.applyVelocity ? velocity : 1.0f;
-    const float baseGain = instrument.volume * instrument.gain * selected->gain * velocityGain;
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeStartSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (engine->totalSteps_ <= 0) return;
+    engine->playing_ = true;
+    engine->currentStep_ = 0;
+    engine->framesToNextStep_ = 0.0f;
+}
 
-    Voice& voice = engine->voices_[engine->nextVoice_];
-    engine->nextVoice_ = (engine->nextVoice_ + 1) % kMaxVoices;
-    voice.data = selected->samples.data();
-    voice.frameCount = (int32_t) selected->samples.size();
-    voice.position = 0.0f;
-    voice.leftGain = baseGain * instrument.panL;
-    voice.rightGain = baseGain * instrument.panR;
-    voice.active = true;
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->playing_ = false;
+    engine->currentStep_ = 0;
+    engine->currentStepUi_ = -1;
+    engine->framesToNextStep_ = 0.0f;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeIsSequencerPlaying(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return engine->playing_ ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetCurrentStep(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return engine->playing_ ? engine->currentStepUi_ : -1;
 }

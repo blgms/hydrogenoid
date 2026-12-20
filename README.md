@@ -45,14 +45,27 @@ Lots livrés :
 
 - **Lot 0** — socle du projet (présentation, licence, structure Gradle, CI) ✔
 - **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer ✔
+- **Lot 2** — séquenceur de patterns (grille, signatures, longueurs variables, tempo, boucle) ✔
 
 Lots à venir :
 
-- Lot 2 — séquenceur de patterns (grille, signatures, longueurs variables)
 - Lot 3 — mode chanson
 - Lot 4 — format .h2song (lecture/écriture)
 - Lot 5 — import de kits en ligne et depuis fichiers locaux
 - Lot 6 — MIDI
+
+## Limites connues du lot 2
+
+- **Pattern unique** : pas encore de multi-patterns ni de mode chanson (lot 3).
+- **Pas de persistance** : le pattern est perdu au relancement de l'app ou au
+  changement de kit.
+- Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
+  (192 étapes max), une note par instrument et par étape.
+- Pas de **swing**.
+- Le suivi visuel de la lecture interroge le moteur toutes les 60 ms (indicatif) ;
+  le déclenchement audio, lui, est sample-accurate dans le callback natif.
+- Modifier la signature ou le nombre de mesures pendant la lecture redémarre
+  le pattern depuis le début.
 
 ## Limites connues du lot 1
 

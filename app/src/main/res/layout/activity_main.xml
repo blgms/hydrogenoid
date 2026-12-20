@@ -51,6 +51,13 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/tab_mixer" />
+
+        <Button
+            android:id="@+id/buttonSequencer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/tab_sequencer" />
     </LinearLayout>
 
     <LinearLayout
@@ -88,6 +95,12 @@
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/mixerRecycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/sequencerContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone" />

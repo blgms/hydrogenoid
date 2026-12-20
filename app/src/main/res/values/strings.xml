@@ -5,6 +5,16 @@
     <string name="import_file">Importer un fichier</string>
     <string name="tab_pads">Pads</string>
     <string name="tab_mixer">Mixer</string>
+    <string name="tab_sequencer">Séquenceur</string>
+    <string name="sequencer_play">Lecture</string>
+    <string name="sequencer_stop">Stop</string>
+    <string name="sequencer_clear">Effacer</string>
+    <string name="sequencer_bars_label">mes.</string>
+    <string name="sequencer_instrument_header">Instr.</string>
+    <string name="sequencer_tempo_format">%1$d BPM</string>
+    <string name="sequencer_velocity_title">Vélocité de la note</string>
+    <string name="sequencer_velocity_format">Vélocité : %1$.2f</string>
+    <string name="sequencer_delete">Supprimer</string>
     <string name="master_volume">Volume général</string>
     <string name="pad_hint">Touchez un pad : en haut = fort, en bas = doux</string>
     <string name="mute">Muet</string>

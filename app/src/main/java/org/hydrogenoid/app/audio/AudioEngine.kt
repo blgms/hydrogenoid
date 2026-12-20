@@ -69,6 +69,27 @@ class AudioEngine(sampleRate: Int) {
     fun trigger(instrumentId: Int, velocity: Float) =
         nativeTrigger(handle, instrumentId, velocity.coerceIn(0f, 1f))
 
+    // --- Transport du séquenceur ---
+
+    fun setTempo(bpm: Float) = nativeSetTempo(handle, bpm)
+
+    fun clearPattern() = nativeClearPattern(handle)
+
+    fun setPatternLength(totalSteps: Int) = nativeSetPatternLength(handle, totalSteps)
+
+    /** velocity <= 0 supprime la note de l'étape. */
+    fun setStepNote(step: Int, instrumentId: Int, velocity: Float) =
+        nativeSetStepNote(handle, step, instrumentId, velocity)
+
+    fun startSequencer() = nativeStartSequencer(handle)
+
+    fun stopSequencer() = nativeStopSequencer(handle)
+
+    fun isSequencerPlaying(): Boolean = nativeIsSequencerPlaying(handle)
+
+    /** Étape en cours de lecture, ou -1 si le séquenceur est arrêté. */
+    fun currentStep(): Int = nativeGetCurrentStep(handle)
+
     private external fun nativeCreate(sampleRate: Int): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeStart(handle: Long): Boolean
@@ -94,6 +115,14 @@ class AudioEngine(sampleRate: Int) {
         applyVelocity: Boolean,
     )
     private external fun nativeTrigger(handle: Long, instrumentId: Int, velocity: Float)
+    private external fun nativeSetTempo(handle: Long, bpm: Float)
+    private external fun nativeClearPattern(handle: Long)
+    private external fun nativeSetPatternLength(handle: Long, totalSteps: Int)
+    private external fun nativeSetStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
+    private external fun nativeStartSequencer(handle: Long)
+    private external fun nativeStopSequencer(handle: Long)
+    private external fun nativeIsSequencerPlaying(handle: Long): Boolean
+    private external fun nativeGetCurrentStep(handle: Long): Int
 
     companion object {
         const val MAX_INSTRUMENTS = 32
