@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -11,17 +12,36 @@
 namespace h2 {
 
 // A decoded sample, kept at its original sample rate (resampling happens at
-// playback time together with pitch shifting). Mono samples only fill `left`.
+// playback time together with pitch shifting). Mono samples only fill the left
+// channel.
+//
+// 16-bit sources (most drum kits) stay 16-bit in memory (`left16`/`right16`,
+// half the memory of floats) and are converted while playing with the same
+// factor dr_wav uses (1/32768): playback is bit-identical. Other sources
+// (24/32-bit, float, Vorbis, 8-bit WAV) are stored as floats (`left`/`right`).
 struct Sample {
     std::vector<float> left;
-    std::vector<float> right;   // empty for mono samples
+    std::vector<float> right;      // empty for mono samples
+    std::vector<int16_t> left16;
+    std::vector<int16_t> right16;  // empty for mono samples
     int frames = 0;
     int sampleRate = 44100;
     std::string path;
 
-    bool isStereo() const { return !right.empty(); }
+    static constexpr float kInt16Scale = 0.000030517578125f;   // 1/32768, as dr_wav
+
+    bool is16() const { return !left16.empty(); }
+    bool isStereo() const { return is16() ? !right16.empty() : !right.empty(); }
     const float* dataL() const { return left.data(); }
-    const float* dataR() const { return isStereo() ? right.data() : left.data(); }
+    const float* dataR() const { return !right.empty() ? right.data() : left.data(); }
+    const int16_t* data16L() const { return left16.data(); }
+    const int16_t* data16R() const { return !right16.empty() ? right16.data() : left16.data(); }
+    // Memory used by the sample data.
+    size_t bytes() const {
+        return (left.size() + right.size()) * sizeof(float) + (left16.size() + right16.size()) * sizeof(int16_t);
+    }
+    // One channel as floats (0 = left, 1 = right), whatever the storage. Not for the audio thread.
+    std::vector<float> channel(int ch) const;
 };
 
 enum class SampleLoadError {

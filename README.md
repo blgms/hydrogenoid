@@ -30,7 +30,8 @@ d'étouffement, stop notes) ; il est sans verrou dans le fil audio et précis à
 Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
 Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur.md) (démarrer en 10 minutes,
 aussi en [PDF](docs/didacticiel-developpeur.pdf)). Historique du projet et des décisions :
-[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md).
+[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md) ;
+prochaines étapes : [docs/feuille-de-route.md](docs/feuille-de-route.md).
 
 ## Télécharger
 

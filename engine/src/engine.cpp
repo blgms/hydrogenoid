@@ -1270,6 +1270,8 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
 }
 
 void Engine::processPlanar(float* outL, float* outR, int frames) {
+    // Real time and export alike: no denormal slowdowns in reverb or filter tails.
+    ScopedNoDenormals noDenormals;
     int done = 0;
     while (done < frames) {
         const int n = std::min(kMaxBlock, frames - done);

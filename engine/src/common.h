@@ -8,6 +8,11 @@
 #include <cstdint>
 #include <cstring>
 
+#if defined(__SSE__) || defined(__x86_64__) || defined(_M_X64) || defined(_M_IX86)
+#include <xmmintrin.h>
+#define H2_FTZ_SSE 1
+#endif
+
 namespace h2 {
 
 // Hydrogen resolution: 48 ticks per quarter note, a 4/4 bar is 192 ticks.
@@ -86,6 +91,46 @@ inline void panGains(float pan, float& left, float& right) {
 inline float combinedPan(float instrumentPan, float notePan) {
     return instrumentPan + notePan * (1.0f - std::fabs(instrumentPan));
 }
+
+// Flush-to-zero / denormals-are-zero for the current thread while in scope.
+// Decaying reverb, filter and envelope tails otherwise produce denormal floats,
+// which are dozens of times slower on x86 (CPU spikes, crackles). The previous
+// mode is restored on exit; the cost is a couple of instructions per block.
+class ScopedNoDenormals {
+public:
+    ScopedNoDenormals() {
+#if defined(H2_FTZ_SSE)
+        saved_ = _mm_getcsr();
+        _mm_setcsr(static_cast<unsigned int>(saved_) | 0x8040u);   // FTZ (bit 15) | DAZ (bit 6)
+#elif defined(__aarch64__)
+        uint64_t fpcr;
+        __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
+        saved_ = fpcr;
+        fpcr |= (1ull << 24);   // FZ
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr));
+#elif defined(__arm__) && defined(__ARM_FP)
+        uint32_t fpscr;
+        __asm__ __volatile__("vmrs %0, fpscr" : "=r"(fpscr));
+        saved_ = fpscr;
+        fpscr |= (1u << 24);   // FZ
+        __asm__ __volatile__("vmsr fpscr, %0" : : "r"(fpscr));
+#endif
+    }
+    ~ScopedNoDenormals() {
+#if defined(H2_FTZ_SSE)
+        _mm_setcsr(static_cast<unsigned int>(saved_));
+#elif defined(__aarch64__)
+        __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_));
+#elif defined(__arm__) && defined(__ARM_FP)
+        __asm__ __volatile__("vmsr fpscr, %0" : : "r"(static_cast<uint32_t>(saved_)));
+#endif
+    }
+    ScopedNoDenormals(const ScopedNoDenormals&) = delete;
+    ScopedNoDenormals& operator=(const ScopedNoDenormals&) = delete;
+
+private:
+    uint64_t saved_ = 0;
+};
 
 // Atomic float helpers (lock-free on all supported targets).
 using AtomicFloat = std::atomic<float>;

@@ -7,7 +7,25 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
-Rien pour l'instant.
+### Modifié
+
+- **Deux fois moins de mémoire pour les kits** : les échantillons 16 bits (WAV, AIFF, FLAC)
+  restent en 16 bits en mémoire et sont convertis pendant la lecture (GMRockKit : 10,5 Mo au lieu
+  de 20,9 Mo). Le son est identique à l'octet près (vérifié sur les démos d'Hydrogen).
+- **APK plus léger** : code optimisé et réduit par R8 (code : 25 Mo → 2,5 Mo ; APK : 26,9 Mo →
+  18,8 Mo), démarrage plus rapide. Le reste de l'APK est le kit GMRockKit et le moteur natif.
+- **Plus de pics de CPU dans les fins de réverb** : les nombres « dénormaux » sont remis à zéro
+  pendant le rendu (x86 et ARM), en temps réel comme à l'export.
+- **Interface plus fluide en jouant de la DR-101** : une note reçue ne redessine plus toute
+  l'interface.
+- CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
+  Android 13** à chaque push : démarrage, 2 000 frappes aléatoires, journal et captures d'écran
+  en artefacts.
+
+### Ajouté
+
+- Feuille de route (`docs/feuille-de-route.md`) et tickets sur le dépôt
+  [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues).
 
 ## [0.4.0] - 2026-12-20
 

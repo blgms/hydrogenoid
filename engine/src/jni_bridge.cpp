@@ -275,7 +275,7 @@ JNI_FN(void, nKitCommit)(JNIEnv*, jclass, jlong handle, jlong builder) {
                 if (layer.sample == nullptr) {
                     ++silent;
                 } else if (unique.insert(layer.sample.get()).second) {
-                    bytes += static_cast<double>(layer.sample->frames) * (layer.sample->isStereo() ? 2 : 1) * sizeof(float);
+                    bytes += static_cast<double>(layer.sample->bytes());
                 }
             }
         }

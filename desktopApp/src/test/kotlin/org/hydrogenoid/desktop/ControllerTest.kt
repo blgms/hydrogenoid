@@ -39,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -314,9 +315,12 @@ class Dr101AndOnlineKitsTest {
         assertEquals("DR-101 MIDI 1", controller.state.value.midiConnected)
 
         // Sans apprentissage : règle d'Hydrogen (note 38 = Snare, 3e instrument du GMRockKit).
+        val before = controller.state.value
         platform.send(0x99, 38, 100)
         settle(200)
         assertEquals(2 to 100 / 127f, engine.triggers.last())
+        // Jouer sans enregistrer ne modifie pas l'état global : l'interface n'est pas redessinée.
+        assertSame(before, controller.state.value)
 
         // Apprentissage des 16 pads réglés en « User Map » (notes 60 à 75).
         onMain { controller.startPadLearn() }

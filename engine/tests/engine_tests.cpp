@@ -301,7 +301,8 @@ static void testWavRoundTripAndRender(const std::string& dir) {
     if (rendered != nullptr) {
         // Two 4/4 bars at 120 BPM = 4 s = 176400 frames at 44.1 kHz.
         CHECK(rendered->frames == 176400, "rendered frames %d, expected 176400", rendered->frames);
-        const auto o2 = onsets(rendered->left, 0.5f);
+        CHECK(rendered->is16(), "16-bit render reloaded as 16-bit samples");
+        const auto o2 = onsets(rendered->channel(0), 0.5f);
         CHECK(o2.size() == 4, "rendered onsets %zu", o2.size());
         if (o2.size() == 4) CHECK(o2[1] == 44100 && o2[2] == 88200, "positions %d %d", o2[1], o2[2]);
     }
@@ -317,6 +318,86 @@ static void testWavRoundTripAndRender(const std::string& dir) {
         line[got] = '\0';
         CHECK(std::string(line).find("01KICK.WAV  kick") != std::string::npos, "PISTES.TXT content: %s", line);
     }
+}
+
+// Écrit un WAV PCM 16 bits exact (sans tramage), pour vérifier le stockage 16 bits.
+static void writePcm16(const std::string& path, const std::vector<int16_t>& interleaved, int channels, int rate) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (f == nullptr) return;
+    const uint32_t dataBytes = static_cast<uint32_t>(interleaved.size() * 2);
+    auto u32 = [&](uint32_t v) { unsigned char b[4] = {static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8), static_cast<unsigned char>(v >> 16), static_cast<unsigned char>(v >> 24)}; std::fwrite(b, 1, 4, f); };
+    auto u16 = [&](uint16_t v) { unsigned char b[2] = {static_cast<unsigned char>(v), static_cast<unsigned char>(v >> 8)}; std::fwrite(b, 1, 2, f); };
+    std::fwrite("RIFF", 1, 4, f); u32(36 + dataBytes); std::fwrite("WAVEfmt ", 1, 8, f); u32(16);
+    u16(1); u16(static_cast<uint16_t>(channels)); u32(static_cast<uint32_t>(rate));
+    u32(static_cast<uint32_t>(rate * channels * 2)); u16(static_cast<uint16_t>(channels * 2)); u16(16);
+    std::fwrite("data", 1, 4, f); u32(dataBytes);
+    for (int16_t v : interleaved) u16(static_cast<uint16_t>(v));
+    std::fclose(f);
+}
+
+// Échantillons 16 bits : stockés en 16 bits (moitié moins de mémoire) et joués
+// exactement comme leur conversion en flottants.
+static void testInt16Samples(const std::string& dir) {
+    std::vector<int16_t> stereo, dual;
+    for (int i = 0; i < 2000; ++i) {
+        const int16_t l = static_cast<int16_t>(std::lround(std::sin(i * 0.031) * 20000.0));
+        const int16_t r = static_cast<int16_t>(-l / 2);
+        stereo.push_back(l); stereo.push_back(r);
+        dual.push_back(l); dual.push_back(l);
+    }
+    writePcm16(dir + "/h2test_s16.wav", stereo, 2, kRate);
+    writePcm16(dir + "/h2test_s16_dual.wav", dual, 2, kRate);
+    SampleLoadError err;
+    auto s = loadSampleFile(dir + "/h2test_s16.wav", &err);
+    CHECK(s != nullptr && s->is16() && s->isStereo() && s->frames == 2000, "16-bit stereo WAV kept as int16");
+    if (s == nullptr) return;
+    CHECK(s->bytes() == 2000u * 2u * sizeof(int16_t), "memory %zu bytes (half of floats)", s->bytes());
+    CHECK(s->left16[123] == stereo[246] && s->right16[123] == stereo[247], "int16 values kept exactly");
+    const auto asFloat = s->channel(1);
+    CHECK(asFloat[123] == stereo[247] * (1.0f / 32768.0f), "conversion = dr_wav (x / 32768)");
+    auto d = loadSampleFile(dir + "/h2test_s16_dual.wav", &err);
+    CHECK(d != nullptr && d->is16() && !d->isStereo(), "identical channels stored once");
+
+    // Même son, stocké en 16 bits ou en flottants : rendu identique bit à bit,
+    // à hauteur normale (lecture exacte) et transposé (interpolation d'Hermite).
+    auto asFloats = std::make_shared<Sample>();
+    asFloats->left = s->channel(0);
+    asFloats->right = s->channel(1);
+    asFloats->frames = s->frames;
+    asFloats->sampleRate = s->sampleRate;
+    for (float pitch : {0.0f, 3.5f}) {
+        std::vector<float> outs[2];
+        for (int k = 0; k < 2; ++k) {
+            Engine e(kRate);
+            auto kit = std::make_shared<Kit>();
+            KitInstrument ki = instrument("s", k == 0 ? s : asFloats);
+            ki.params.pitchOffset = pitch;
+            ki.params.applyVelocity = false;
+            kit->instruments.push_back(ki);
+            e.commitKit(kit);
+            e.setMaster(1.0f, false);
+            render(e, 64);
+            e.trigger(0, 1.0f);
+            outs[k] = render(e, 2048);
+        }
+        bool same = outs[0] == outs[1];
+        float peak = 0.0f;
+        for (float v : outs[0]) peak = std::max(peak, std::fabs(v));
+        CHECK(same && peak > 0.1f, "int16 and float storage play identically (pitch %.1f, peak %f)", pitch, peak);
+    }
+}
+
+// Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
+static void testNoDenormals() {
+    volatile float tiny = 1.0e-39f;   // dénormal
+    float inside = 1.0f;
+    {
+        ScopedNoDenormals guard;
+        inside = tiny * 0.5f;
+    }
+    const float outside = tiny * 0.5f;
+    CHECK(inside == 0.0f, "denormal flushed inside the guard (%g)", static_cast<double>(inside));
+    CHECK(outside != 0.0f, "denormals restored after the guard (%g)", static_cast<double>(outside));
 }
 
 // Journal natif et compteurs remontés à l'application.
@@ -430,6 +511,8 @@ int main(int argc, char** argv) {
     testReverbTail();
     testWavRoundTripAndRender(dir);
     testDiagnostics();
+    testInt16Samples(dir);
+    testNoDenormals();
     testMidiClockSync();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);

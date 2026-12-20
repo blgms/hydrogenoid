@@ -34,6 +34,8 @@ cmake -S engine -B build/et -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/
 ```
 
 Sans JDK (pas de `JAVA_HOME`), CMake ne construit que les tests du moteur, pas la bibliothèque JNI.
+La CI GitHub fait tout cela à chaque push, et lance en plus l'APK release dans un émulateur Android 13
+(`.github/scripts/android-smoke-test.sh` : démarrage, frappes aléatoires, journal et captures).
 
 ## 4. Déboguer avec le journal de session
 
@@ -58,6 +60,8 @@ PC `~/.local/share/hydrogenoid/logs/`, Android `files/logs/` (menu ☰ › Journ
 - Formats Hydrogen : `core/format/` ; chaque écart avec Hydrogen est commenté et testé.
 
 ## 6. Contribuer
+
+Les prochaines étapes sont dans `docs/feuille-de-route.md`, avec un ticket pour chacune.
 
 Une branche par sujet, des commits courts, `./gradlew :core:jvmTest :desktopApp:test` au vert, une
 ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (comme Hydrogen).

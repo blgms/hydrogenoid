@@ -83,7 +83,6 @@ data class AppState(
     val midiInputs: List<MidiDeviceInfo> = emptyList(),
     val midiConnected: String? = null,
     val midiLearn: Boolean = false,
-    val lastMidiNote: Int? = null,
     val exportSettings: ExportSettings = ExportSettings(),
     /** Connexion automatique de la DR-101 (ou d'une autre entrée MIDI) dès son branchement. */
     val midiAutoConnect: Boolean = true,
@@ -853,7 +852,6 @@ class AppController(
         } else {
             Log.d("midi") { text }
         }
-        _state.update { it.copy(lastMidiNote = note) }
         if (st.midiLearn) {
             val index = st.selectedInstrument
             updateInstrument(index, key = null) { it.copy(midiOutNote = note) }

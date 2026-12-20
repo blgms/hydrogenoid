@@ -147,8 +147,17 @@ struct Voice {
             startOffset = 0;
         }
 
-        const float* dl = sample->dataL();
-        const float* dr = sample->dataR();
+        // 16-bit samples are read as integers (half the memory), others as floats.
+        if (sample->is16()) return renderFrom(sample->data16L(), sample->data16R(), busL, busR, begin, frames);
+        return renderFrom(sample->dataL(), sample->dataR(), busL, busR, begin, frames);
+    }
+
+private:
+    static inline float toFloat(float x) { return x; }
+    static inline float toFloat(int16_t x) { return x * Sample::kInt16Scale; }
+
+    template <typename T>
+    bool renderFrom(const T* dl, const T* dr, float* busL, float* busR, int begin, int frames) {
         const int n = sample->frames;
         const bool exact = step == 1.0;
 
@@ -163,8 +172,8 @@ struct Voice {
             if (inSample) {
                 const int p = static_cast<int>(position);
                 if (exact) {
-                    l = dl[p];
-                    r = dr[p];
+                    l = toFloat(dl[p]);
+                    r = toFloat(dr[p]);
                 } else {
                     const float f = static_cast<float>(position - p);
                     l = hermite(dl, p, n, f);
@@ -202,7 +211,6 @@ struct Voice {
         return true;
     }
 
-private:
     bool filterRinging() const {
         const float limit = 0.001f;
         return std::fabs(lpL) > limit || std::fabs(lpR) > limit || std::fabs(bpL) > limit ||
@@ -210,11 +218,12 @@ private:
     }
 
     // 4-point Hermite interpolation with zero padding outside the sample.
-    static inline float hermite(const float* d, int p, int n, float f) {
-        const float xm1 = p >= 1 ? d[p - 1] : 0.0f;
-        const float x0 = d[p];
-        const float x1 = p + 1 < n ? d[p + 1] : 0.0f;
-        const float x2 = p + 2 < n ? d[p + 2] : 0.0f;
+    template <typename T>
+    static inline float hermite(const T* d, int p, int n, float f) {
+        const float xm1 = p >= 1 ? toFloat(d[p - 1]) : 0.0f;
+        const float x0 = toFloat(d[p]);
+        const float x1 = p + 1 < n ? toFloat(d[p + 1]) : 0.0f;
+        const float x2 = p + 2 < n ? toFloat(d[p + 2]) : 0.0f;
         const float c0 = x0;
         const float c1 = 0.5f * (x1 - xm1);
         const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
