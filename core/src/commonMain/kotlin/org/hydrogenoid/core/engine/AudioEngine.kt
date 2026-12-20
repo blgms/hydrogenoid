@@ -1,0 +1,96 @@
+package org.hydrogenoid.core.engine
+
+import org.hydrogenoid.core.model.CompressorSettings
+import org.hydrogenoid.core.model.Instrument
+import org.hydrogenoid.core.model.PlaybackMode
+import org.hydrogenoid.core.model.ReverbSettings
+import org.hydrogenoid.core.model.Song
+
+data class TransportState(
+    val playing: Boolean = false,
+    val mode: PlaybackMode = PlaybackMode.PATTERN,
+    val tick: Double = 0.0,
+    /** Mode chanson : colonne en cours (-1 si aucune). */
+    val column: Int = -1,
+    /** Position dans la colonne (mode chanson) ou dans le cycle de patterns (mode pattern). */
+    val tickInColumn: Double = 0.0,
+    val bpm: Float = 120f,
+    val cycleLength: Int = 192,
+    /** Le tempo suit une horloge MIDI externe. */
+    val clockLocked: Boolean = false,
+)
+
+/** Niveaux crête par instrument (gauche, droite) et réduction de gain du compresseur. */
+class MeterFrame(val peaksL: FloatArray, val peaksR: FloatArray, val gainReductionDb: FloatArray, val masterL: Float, val masterR: Float)
+
+data class LoadReport(val missingSamples: List<String>, val loadedLayers: Int)
+
+enum class ExportFormat(val bits: Int) { PCM16(16), PCM24(24), FLOAT32(32) }
+
+data class RenderRequest(
+    val path: String,
+    val sampleRate: Int = 48000,
+    val format: ExportFormat = ExportFormat.PCM24,
+    val mode: PlaybackMode = PlaybackMode.SONG,
+    /** Mode chanson : nombre de répétitions ; mode pattern : nombre de boucles. */
+    val loops: Int = 1,
+    /** Durée max rendue après la fin (relâchements, réverbs) ; 0 = coupe pile à la fin. */
+    val tailSeconds: Float = 3f,
+    val includeMetronome: Boolean = false,
+    /** Si non vide, écrit aussi une piste stéréo par instrument dans ce dossier. */
+    val stemsDirectory: String = "",
+)
+
+data class MidiSettings(
+    /** -1 = tous les canaux (omni), sinon 0..15. */
+    val channel: Int = -1,
+    val clockSync: Boolean = false,
+    val transportFollow: Boolean = false,
+    val syncOffsetMs: Float = 0f,
+)
+
+/**
+ * Moteur audio vu par l'application (implémenté par le moteur natif sur Android
+ * et sur PC, ou par un moteur factice pour les tests).
+ */
+interface AudioEngine {
+    val sampleRate: Int
+    val isRunning: Boolean
+    fun start(): Boolean
+    fun stop()
+    fun release()
+    fun description(): String
+    fun cpuLoad(): Float
+
+    /** Charge les instruments de la chanson (échantillons résolus par [resolve]). */
+    fun loadInstruments(instruments: List<Instrument>, resolve: (Instrument, Int, Int) -> String?): LoadReport
+    /** Charge les patterns, la séquence et le tempo de la chanson. */
+    fun loadSong(song: Song)
+
+    fun play()
+    fun stopTransport(rewind: Boolean)
+    fun locate(tick: Long)
+    fun setMode(mode: PlaybackMode)
+    fun setBpm(bpm: Float)
+    fun setLoop(loop: Boolean)
+    fun setPatternSelection(patterns: List<Int>, immediate: Boolean)
+    fun setMetronome(enabled: Boolean, volume: Float)
+    fun setGroove(swing: Float, humanizeTime: Float, humanizeVelocity: Float)
+    fun transport(): TransportState
+
+    fun setMix(index: Int, volume: Float, pan: Float, muted: Boolean, soloed: Boolean)
+    fun setCompressor(index: Int, settings: CompressorSettings)
+    fun setReverb(index: Int, settings: ReverbSettings)
+    fun setInstrumentParams(index: Int, instrument: Instrument)
+    fun setMaster(volume: Float, limiter: Boolean)
+    fun meters(count: Int): MeterFrame
+
+    fun trigger(index: Int, velocity: Float)
+    fun midiMessage(status: Int, data1: Int, data2: Int, timestampNs: Long)
+    fun setMidiSettings(settings: MidiSettings)
+
+    /** Bloquant : à appeler hors du fil de l'interface. 0 = succès. */
+    fun render(request: RenderRequest): Int
+    fun renderProgress(): Float
+    fun cancelRender()
+}
