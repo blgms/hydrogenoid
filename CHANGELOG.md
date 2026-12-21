@@ -34,6 +34,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
   la mesure qui va jouer (signature comprise) ; « Décompte 4, 3, 2, 1 » dans l'affichage de
   position. Sans enregistrement, pas de décompte.
 - Écran **Préférences** (réglages de l'appli, hors chanson).
+- **Android : lecture écran éteint et en arrière-plan** : service de premier plan avec la
+  notification « Hydrogenoid — lecture » (bouton Arrêter) et verrou de veille partiel pendant la
+  lecture, pour que MIUI ne coupe pas une prise ; « Garder l'écran allumé pendant la lecture »
+  devient un réglage (Préférences). Touches média (casque Bluetooth, clavier) : lecture/pause, arrêt.
 - **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
   pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
   l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.

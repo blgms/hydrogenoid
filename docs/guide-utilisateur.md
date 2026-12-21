@@ -219,8 +219,13 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
   à droite.
 - Volume du téléphone vers 70–80 %, gain des entrées pour des crêtes vers −12 dBFS ; gardez le
   **limiteur** du maître actif.
-- Mode avion / Ne pas déranger pour éviter les bruits de notification ; l'écran reste allumé
-  pendant la lecture (MIUI arrête les applis en arrière-plan : laissez Hydrogenoid au premier plan).
+- Mode avion / Ne pas déranger pour éviter les bruits de notification.
+- La lecture continue **écran éteint** ou appli en arrière-plan : une notification « Hydrogenoid —
+  lecture » (bouton **Arrêter**) l'indique. Sur Xiaomi (MIUI), réglez la batterie de Hydrogenoid sur
+  « Pas de restrictions » (Paramètres › Applications › Hydrogenoid › Économiseur de batterie) pour
+  qu'elle ne soit jamais coupée pendant une prise. L'écran reste allumé pendant la lecture, sauf si
+  vous désactivez ce réglage dans ☰ › Préférences. Les touches lecture/pause d'un casque Bluetooth
+  ou d'un clavier pilotent aussi la lecture.
 - Pour caler la prise sur un projet existant, lancez la lecture en même temps que l'enregistrement,
   ou enregistrez un compte au métronome sur une piste à part.
 
@@ -268,7 +273,6 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
   piste) ; l'automation de vélocité du mode chanson est conservée mais pas jouée.
 - Les composants multiples par instrument (Hydrogen 1.x) sont joués ensemble avec leurs volumes ;
   ces volumes ne sont pas encore réglables dans l'interface.
-- Android : pas de lecture garantie écran éteint ou appli en arrière-plan.
 - DR-101 : ses boutons et potentiomètres (tempo, volume, Start/Stop) n'envoient pas de MIDI ; seuls
   ses pads pilotent l'appli. Non testé avec l'appareil réel (le moniteur MIDI et le journal
   permettent de vérifier ce qu'elle envoie).

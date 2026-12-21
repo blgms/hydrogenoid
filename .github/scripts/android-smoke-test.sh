@@ -25,6 +25,25 @@ if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
   fail=1
 fi
 
+echo "== Lecture par touche média : service de premier plan (lecture écran éteint)"
+adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
+sleep 5
+adb exec-out screencap -p > "$OUT/1b-lecture.png"
+if adb shell dumpsys activity services "$PKG" | grep -q "PlaybackService"; then
+  echo "service de lecture actif pendant la lecture : OK"
+else
+  echo "ÉCHEC : le service de lecture ne tourne pas pendant la lecture"
+  fail=1
+fi
+adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
+sleep 3
+if adb shell dumpsys activity services "$PKG" | grep -q "PlaybackService"; then
+  echo "ÉCHEC : le service de lecture tourne encore après l'arrêt"
+  fail=1
+else
+  echo "service de lecture arrêté avec la lecture : OK"
+fi
+
 # Frappes aléatoires en 4 séries de 500 : l'appli est ramenée au premier plan avant
 # chaque série (un geste peut l'envoyer en arrière-plan). Le monkey ignore les
 # plantages des autres applis de l'émulateur (lanceur Google…) : seuls ceux de

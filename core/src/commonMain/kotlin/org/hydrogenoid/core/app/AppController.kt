@@ -97,6 +97,8 @@ data class AppState(
     val logVerbose: Boolean = false,
     /** Mesures de décompte avant la lecture quand l'enregistrement est armé (0 à 2). */
     val countInBars: Int = 1,
+    /** Écran maintenu allumé pendant la lecture (Android). */
+    val keepScreenOn: Boolean = true,
 ) {
     val pattern: Pattern? get() = song.patterns.getOrNull(selectedPattern)
     val instrument: Instrument? get() = song.instruments.getOrNull(selectedInstrument)
@@ -215,7 +217,8 @@ class AppController(
                 _transport.value = t
                 if (t.playing != lastPlaying) {
                     lastPlaying = t.playing
-                    platform.keepScreenOn(t.playing)
+                    platform.keepScreenOn(t.playing && _state.value.keepScreenOn)
+                    platform.playbackChanged(t.playing)
                 }
                 if (metersEnabled && counter % 2 == 0) {
                     _meters.value = engine.meters(song.instruments.size)
@@ -231,6 +234,7 @@ class AppController(
 
     fun dispose() {
         pollJob?.cancel()
+        platform.playbackChanged(false)
         autosaveNow()
         platform.closeMidiInputs()
         engine.stop()
@@ -1138,6 +1142,13 @@ class AppController(
         saveSettings()
     }
 
+    fun setKeepScreenOn(on: Boolean) {
+        _state.update { it.copy(keepScreenOn = on) }
+        platform.keepScreenOn(on && _transport.value.playing)
+        Log.i("app", "Écran allumé pendant la lecture : ${if (on) "oui" else "non"}")
+        saveSettings()
+    }
+
     fun setCountInBars(bars: Int) {
         _state.update { it.copy(countInBars = bars.coerceIn(0, 2)) }
         Log.i("transport", "Décompte avant l'enregistrement : ${_state.value.countInBars} mesure(s)")
@@ -1562,6 +1573,7 @@ class AppController(
                 midiAutoConnect = s["midi.auto"] != "false", padMap = padMap, padPage = s["pads.page"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 logVerbose = verbose,
                 countInBars = s["record.countIn"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
+                keepScreenOn = s["play.keepScreenOn"] != "false",
             )
         }
         engine.setMidiSettings(midi)
@@ -1593,6 +1605,7 @@ class AppController(
         values["pads.page"] = st.padPage.toString()
         values["log.verbose"] = st.logVerbose.toString()
         values["record.countIn"] = st.countInBars.toString()
+        values["play.keepScreenOn"] = st.keepScreenOn.toString()
         values.putAll(extra)
         scope.launch(io) { runCatching { storage.saveSettings(values) } }
     }

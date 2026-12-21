@@ -81,6 +81,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.oboe)
 }

@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -106,6 +107,7 @@ object Session {
 
     fun release() {
         controller?.dispose()
+        platform?.playbackChanged(false)
         controller = null
         platform = null
         log?.close()
@@ -126,6 +128,22 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Session.controller?.onForeground()
     }
+
+    /** Touches média (casque Bluetooth, clavier) : lecture / pause, arrêt. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val controller = Session.controller ?: return super.dispatchKeyEvent(event)
+        val playing = controller.transport.value.playing
+        val handled = when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> { if (isPress(event)) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (isPress(event) && !playing) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (isPress(event) && playing) controller.togglePlay(); true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { if (isPress(event)) controller.stop(); true }
+            else -> false
+        }
+        return handled || super.dispatchKeyEvent(event)
+    }
+
+    private fun isPress(event: KeyEvent) = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
 
     override fun onPause() {
         super.onPause()
