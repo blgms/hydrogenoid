@@ -59,8 +59,10 @@ Lots à venir :
 - **8 patterns** sélectionnables dans la barre du haut (flèches ou menu) ;
   le mode chanson qui les enchaînera arrive au lot 3.
 - **Pas de persistance disque** : les patterns sont perdus au relancement de
-  l'app. En revanche ils sont **conservés lors d'un changement de kit** (notes
-  remappées par nom d'instrument, signature et longueur conservées).
+  l'app. En revanche ils sont **conservés lors d'un changement de kit** : comme
+  dans Hydrogen, une note est attachée à la *position* de l'instrument (changer
+  de kit change les sons, pas le rythme) ; les colonnes au-delà du nouveau
+  nombre d'instruments sont tronquées.
 - **Importer un kit interrompt puis reprend automatiquement la lecture** si
   elle était en cours (redémarrage au début du pattern, avec le nouveau kit).
 - Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures

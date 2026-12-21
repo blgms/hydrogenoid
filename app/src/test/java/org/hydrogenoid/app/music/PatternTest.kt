@@ -110,4 +110,57 @@ class PatternTest {
         assertEquals(192, pattern.totalSteps)
         assertTrue(pattern.totalSteps <= Pattern.MAX_STEPS)
     }
+
+    @Test
+    fun `changement de kit conserve les notes par position`() {
+        // Scénario réel : on importe un AUTRE kit (ids différents).
+        val pattern = Pattern(listOf(0, 1, 2))
+        pattern.setVelocity(0, 0, 0.9f)
+        pattern.setVelocity(5, 1, 0.7f)
+        pattern.setVelocity(7, 2, 1f)
+
+        pattern.setInstrumentIds(listOf(4, 5, 6))
+
+        assertEquals(listOf(4, 5, 6), pattern.instrumentIds)
+        assertEquals(0.9f, pattern.getVelocity(0, 0), 0.0001f)
+        assertEquals(0.7f, pattern.getVelocity(5, 1), 0.0001f)
+        assertEquals(1f, pattern.getVelocity(7, 2), 0.0001f)
+    }
+
+    @Test
+    fun `kit plus petit tronque les colonnes au-delà`() {
+        val pattern = Pattern(listOf(0, 1, 2))
+        pattern.setVelocity(3, 0, 0.9f)
+        pattern.setVelocity(3, 2, 0.7f)
+
+        pattern.setInstrumentIds(listOf(0))
+
+        assertEquals(0.9f, pattern.getVelocity(3, 0), 0.0001f)
+        assertEquals(0f, pattern.getVelocity(3, 2), 0.0001f)
+        assertEquals(1, pattern.instrumentIds.size)
+    }
+
+    @Test
+    fun `kit plus grand ajoute des colonnes vides`() {
+        val pattern = Pattern(listOf(0))
+        pattern.setVelocity(2, 0, 0.8f)
+
+        pattern.setInstrumentIds(listOf(0, 1, 2, 3))
+
+        assertEquals(0.8f, pattern.getVelocity(2, 0), 0.0001f)
+        assertEquals(0f, pattern.getVelocity(2, 3), 0.0001f)
+        assertEquals(4, pattern.instrumentIds.size)
+    }
+
+    @Test
+    fun `changement de kit ne touche pas à la signature`() {
+        val pattern = Pattern(listOf(0, 1))
+        pattern.setTimeSignature(3, 4, 2)
+
+        pattern.setInstrumentIds(listOf(7, 8))
+
+        assertEquals(3, pattern.numerator)
+        assertEquals(2, pattern.bars)
+        assertEquals(24, pattern.totalSteps)
+    }
 }

@@ -33,7 +33,6 @@ import org.hydrogenoid.app.drumkit.DrumkitParser
 import org.hydrogenoid.app.drumkit.KitArchiveExtractor
 import org.hydrogenoid.app.drumkit.PanMapping
 import org.hydrogenoid.app.music.Pattern
-import org.hydrogenoid.app.music.PatternRemapper
 import org.hydrogenoid.app.music.Quantizer
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
@@ -507,11 +506,11 @@ class MainActivity : AppCompatActivity() {
             mixerAdapter.instruments = kit.instruments
 
             val newInstruments = kit.instruments.take(Pattern.MAX_INSTRUMENTS)
-            patterns = PatternRemapper.remap(
-                patterns,
-                sequencerInstruments.map { it.id to it.name },
-                newInstruments.map { it.id to it.name },
-            )
+            // Conservation des patterns au changement de kit : les notes sont
+            // attachées à la position de l'instrument (sémantique Hydrogen),
+            // pas recréées — seul le mapping des ids natifs est mis à jour.
+            val newIds = newInstruments.map { it.id }
+            patterns.forEach { it.setInstrumentIds(newIds) }
             sequencerInstruments = newInstruments
             sequencerView.setPlayingStep(-1)
             bindCurrentPattern()

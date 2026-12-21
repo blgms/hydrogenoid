@@ -12,13 +12,17 @@ package org.hydrogenoid.app.music
  * lorsqu'on change de signature ou de nombre de mesures, en conservant les
  * notes qui restent dans les nouvelles bornes.
  */
-class Pattern(val instrumentIds: List<Int>) {
+class Pattern(instrumentIds: List<Int>) {
 
     var numerator: Int = 4
         private set
     var denominator: Int = 4
         private set
     var bars: Int = 1
+        private set
+
+    /** Ids natifs des instruments, par position dans la grille. */
+    var instrumentIds: List<Int> = instrumentIds
         private set
 
     private var grid: Array<FloatArray> = Array(totalSteps) { FloatArray(instrumentIds.size) }
@@ -67,6 +71,27 @@ class Pattern(val instrumentIds: List<Int>) {
         for (step in grid.indices) {
             grid[step].fill(0f)
         }
+    }
+
+    /**
+     * Change le kit sous-jacent en conservant les notes : comme dans Hydrogen,
+     * une note est attachée à la POSITION de l'instrument, pas à son identité.
+     * Changer de kit change les sons, pas le rythme. Les colonnes au-delà du
+     * nouveau nombre d'instruments sont tronquées.
+     */
+    fun setInstrumentIds(newIds: List<Int>) {
+        require(newIds.size <= MAX_INSTRUMENTS) { "Trop d'instruments" }
+        if (newIds == instrumentIds) return
+        val oldSize = instrumentIds.size
+        val newSize = newIds.size
+        if (newSize != oldSize) {
+            grid = Array(totalSteps) { step ->
+                FloatArray(newSize).also { row ->
+                    grid[step].copyInto(row, endIndex = minOf(oldSize, newSize))
+                }
+            }
+        }
+        instrumentIds = newIds
     }
 
     /** Itère sur les notes actives : (étape, index instrument, vélocité). */
