@@ -49,7 +49,7 @@ Lots livrés :
 
 Lot en cours de validation :
 
-- Lot 3 — mode chanson (timeline de segments, répétitions et lecture enchaînée)
+- Lot 3 — mode chanson (grille de patterns, lecture simultanée par colonne)
 
 Lots à venir :
 
@@ -84,29 +84,37 @@ Lots à venir :
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
 
-## Lot 3 — mode chanson (0.6.0, en validation)
+## Lot 3 — mode chanson (0.7.0, en validation)
 
-- Onglet **Chanson** avec timeline horizontale de segments, vide au premier
-  lancement. Chaque segment référence un pattern et 1 à 16 répétitions ; ajout, suppression, déplacement,
-  changement de pattern et édition des répétitions sont disponibles.
-- Lecture native enchaînée, avec bascule sample-accurate en fin de pattern,
-  répétitions, playhead et segment courant. La lecture **s’arrête à la fin du
-  dernier segment** ; Pause/Reprise et Stop sont conservés.
-- Les modifications de timeline arrêtent le transport. Changer entre les onglets
+- Onglet **Chanson** avec une grille d’une ligne par pattern, vide au premier
+  lancement. Le bouton + ajoute une colonne contenant le pattern courant ; un clic
+  sur une cellule ajoute ou retire ce pattern de la colonne. Les boutons ◀ ▶ ✕
+  déplacent ou suppriment la colonne sélectionnée.
+- Les patterns d’une colonne **commencent ensemble et jouent une seule fois**.
+  Le moteur reçoit un segment composite dont la longueur est celle du pattern le
+  plus long : les patterns plus courts se taisent à leur fin, puis la colonne
+  suivante démarre sample-accurate. Si deux patterns frappent le même instrument
+  au même pas, la vélocité maximale est conservée.
+- Playhead sur la colonne et barre de progression commune. Le métronome suit la
+  signature du pattern le plus long. La lecture **s’arrête à la fin de la dernière
+  colonne** ; Pause/Reprise et Stop sont conservés.
+- Les modifications de la grille arrêtent le transport. Changer entre les onglets
   Pattern et Chanson change de mode et arrête également la lecture ; Pads et
   Mixeur peuvent être consultés sans interrompre le mode courant.
-- Persistance locale dans `song.txt`, distincte du futur `.h2song`. Les références
-  suivent les insertions/suppressions de patterns ; un pattern utilisé par la
-  chanson ne peut pas être supprimé tant que ses segments sont présents.
-- Limites du MVP : 128 segments maximum, pas d’édition des notes dans la
-  timeline et pas de boucle automatique de la chanson.
+- Persistance locale dans `song.txt` au format v2, distincte du futur `.h2song`.
+  Les anciennes timelines v1 sont migrées en développant leurs répétitions en
+  colonnes successives. Les références suivent les insertions/suppressions de
+  patterns ; un pattern utilisé par la chanson reste protégé contre la suppression.
+- Limites du MVP : 128 colonnes maximum, au moins un pattern par colonne, pas de
+  départs décalés ou de chevauchement entre colonnes, pas d’édition des notes dans
+  la grille et pas de boucle automatique de la chanson.
 
 ## Correctifs 0.6.1
 
 - **Patterns renommables** : appui long sur le bouton du pattern courant pour
   saisir un nom de 32 caractères maximum ; un appui simple ouvre toujours le
   sélecteur. Laisser le nom vide restaure « Pattern X ».
-- Les noms apparaissent dans les sélecteurs et la timeline de chanson, sont
+- Les noms apparaissent dans les sélecteurs et la grille de chanson, sont
   sauvegardés dans `patterns.txt` (format v2) et ne interrompent pas la lecture.
   Les sauvegardes v1 restent compatibles.
 
@@ -214,7 +222,7 @@ Lots à venir :
   réglables au clic), boutons compacts pour maximiser la hauteur de la grille.
 - **Barre du kit** (nom + imports dossier / fichier) visible **uniquement dans
   l'onglet Pads**.
-- **Onglets du bas** : Pattern / Chanson (timeline ajoutée au lot 3) /
+- **Onglets du bas** : Pattern / Chanson (grille ajoutée au lot 3) /
   Mixeur / Pads.
 - **Grille du séquenceur** : clic sur une cellule = sélection + création de la
   note si vide (avec aperçu sonore) + **panneau vertical de vélocité à droite**

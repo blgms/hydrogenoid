@@ -72,23 +72,27 @@
     <string name="sequencer_instrument_header">Instr.</string>
     <string name="sequencer_velocity_title">Vélocité de la note</string>
     <string name="sequencer_velocity_format">%1$.2f</string>
-    <string name="song_empty">Timeline vide — ajoutez un segment avec +.</string>
-    <string name="song_idle_status">%1$d segment(s) · segment %2$d sélectionné · %3$s</string>
-    <string name="song_playback_status">Segment %1$d/%2$d · %3$s · rép. %4$d/%5$d · pas %6$d/%7$d</string>
-    <string name="song_segment_number">%1$d</string>
-    <string name="song_segment_pattern">%1$s\n%2$d/%3$d</string>
-    <string name="song_invalid_pattern">Pattern indisponible</string>
-    <string name="song_repetitions_format">× %1$d</string>
-    <string name="cd_song_add">Ajouter un segment</string>
-    <string name="cd_song_delete">Supprimer le segment sélectionné</string>
-    <string name="cd_song_move_left">Déplacer le segment vers la gauche</string>
-    <string name="cd_song_move_right">Déplacer le segment vers la droite</string>
-    <string name="song_pattern_dialog_title">Pattern du segment</string>
-    <string name="song_repetitions_dialog_title">Répétitions du segment</string>
-    <string name="song_empty_error">Ajoutez au moins un segment avant de lancer la chanson.</string>
-    <string name="song_too_many_segments">Limite de 128 segments atteinte.</string>
+    <string name="song_empty">Grille vide — ajoutez une colonne avec +.</string>
+    <plurals name="song_idle_status">
+        <item quantity="one">%1$d colonne · colonne %2$d sélectionnée · %3$s</item>
+        <item quantity="other">%1$d colonnes · colonne %2$d sélectionnée · %3$s</item>
+    </plurals>
+    <string name="song_playback_status">Colonne %1$d/%2$d · %3$s · pas %4$d/%5$d</string>
+    <string name="song_column_number">%1$d</string>
+    <string name="song_pattern_header">Pattern</string>
+    <string name="song_cell_active">●</string>
+    <string name="song_cell_selected">%1$s, colonne %2$d, activé</string>
+    <string name="song_cell_unselected">%1$s, colonne %2$d, désactivé</string>
+    <string name="song_no_selection">—</string>
+    <string name="cd_song_add">Ajouter une colonne</string>
+    <string name="cd_song_delete">Supprimer la colonne sélectionnée</string>
+    <string name="cd_song_move_left">Déplacer la colonne vers la gauche</string>
+    <string name="cd_song_move_right">Déplacer la colonne vers la droite</string>
+    <string name="song_column_not_empty">Une colonne doit contenir au moins un pattern. Utilisez ✕ pour la supprimer.</string>
+    <string name="song_empty_error">Ajoutez au moins une colonne avant de lancer la chanson.</string>
+    <string name="song_too_many_columns">Limite de 128 colonnes atteinte.</string>
     <string name="song_invalid_pattern_error">La chanson contient un pattern indisponible.</string>
-    <string name="pattern_used_in_song">Ce pattern est utilisé dans la chanson. Retirez d’abord ses segments.</string>
+    <string name="pattern_used_in_song">Ce pattern est utilisé dans la chanson. Retirez-le de ses colonnes.</string>
 
     <!-- Mixeur console -->
     <string name="mixer_solo">S</string>

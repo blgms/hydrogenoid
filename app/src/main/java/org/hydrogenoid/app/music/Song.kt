@@ -1,79 +1,104 @@
 package org.hydrogenoid.app.music
 
-data class SongSegment(
-    val patternIndex: Int,
-    val repetitions: Int = 1,
+data class SongColumn(
+    val patternIndices: List<Int>,
 ) {
     init {
-        require(patternIndex >= 0) { "Index de pattern invalide" }
-        require(repetitions in 1..MAX_REPETITIONS) { "Nombre de répétitions invalide" }
+        require(patternIndices.isNotEmpty()) { "Colonne vide" }
+        require(patternIndices.all { it >= 0 }) { "Index de pattern invalide" }
+        require(patternIndices.distinct().size == patternIndices.size) { "Pattern dupliqué" }
     }
 
-    companion object {
-        const val MAX_REPETITIONS = 16
+    fun resolvedPatterns(patterns: List<Pattern>): List<Pattern> =
+        patternIndices.mapNotNull { patterns.getOrNull(it) }
+
+    fun longestPattern(patterns: List<Pattern>): Pattern? =
+        resolvedPatterns(patterns).maxByOrNull { it.totalSteps }
+
+    fun totalSteps(patterns: List<Pattern>): Int =
+        longestPattern(patterns)?.totalSteps ?: 0
+
+    fun mergedNotes(patterns: List<Pattern>): Map<Pair<Int, Int>, Float> {
+        val merged = mutableMapOf<Pair<Int, Int>, Float>()
+        resolvedPatterns(patterns).forEach { pattern ->
+            pattern.forEachNote { step, instrumentIndex, velocity ->
+                val key = step to pattern.instrumentIds[instrumentIndex]
+                merged[key] = maxOf(merged[key] ?: 0f, velocity)
+            }
+        }
+        return merged
     }
 }
 
 class Song(
-    val segments: MutableList<SongSegment> = mutableListOf(),
+    val columns: MutableList<SongColumn> = mutableListOf(),
 ) {
-    fun addSegment(patternIndex: Int, index: Int = segments.size) {
+    fun addColumn(patternIndex: Int, index: Int = columns.size) {
         require(patternIndex >= 0) { "Index de pattern invalide" }
-        require(segments.size < MAX_SEGMENTS) { "Trop de segments" }
-        segments.add(index.coerceIn(0, segments.size), SongSegment(patternIndex))
+        require(columns.size < MAX_COLUMNS) { "Trop de colonnes" }
+        columns.add(index.coerceIn(0, columns.size), SongColumn(listOf(patternIndex)))
     }
 
-    fun removeSegment(index: Int) {
-        if (index in segments.indices) segments.removeAt(index)
+    fun removeColumn(index: Int) {
+        if (index in columns.indices) columns.removeAt(index)
     }
 
-    fun moveSegment(from: Int, to: Int) {
-        if (from !in segments.indices || to !in segments.indices || from == to) return
-        val segment = segments.removeAt(from)
-        segments.add(to, segment)
+    fun moveColumn(from: Int, to: Int) {
+        if (from !in columns.indices || to !in columns.indices || from == to) return
+        val column = columns.removeAt(from)
+        columns.add(to, column)
     }
 
-    fun setRepetitions(index: Int, repetitions: Int) {
-        if (index !in segments.indices) return
-        segments[index] = segments[index].copy(
-            repetitions = repetitions.coerceIn(1, SongSegment.MAX_REPETITIONS),
-        )
+    fun togglePattern(columnIndex: Int, patternIndex: Int): Boolean {
+        if (columnIndex !in columns.indices || patternIndex < 0) return false
+        val column = columns[columnIndex]
+        if (patternIndex in column.patternIndices) {
+            if (column.patternIndices.size == 1) return false
+            columns[columnIndex] = SongColumn(column.patternIndices.filterNot { it == patternIndex })
+        } else {
+            columns[columnIndex] = SongColumn((column.patternIndices + patternIndex).sorted())
+        }
+        return true
     }
 
-    fun setPatternIndex(index: Int, patternIndex: Int) {
-        if (index !in segments.indices || patternIndex < 0) return
-        segments[index] = segments[index].copy(patternIndex = patternIndex)
-    }
-
-    fun usesPattern(patternIndex: Int): Boolean = segments.any { it.patternIndex == patternIndex }
+    fun usesPattern(patternIndex: Int): Boolean =
+        columns.any { patternIndex in it.patternIndices }
 
     fun onPatternInserted(index: Int) {
-        segments.replaceAll { segment ->
-            if (segment.patternIndex >= index) {
-                segment.copy(patternIndex = segment.patternIndex + 1)
-            } else {
-                segment
-            }
+        val updated = columns.map { column ->
+            SongColumn(column.patternIndices.map { patternIndex ->
+                if (patternIndex >= index) patternIndex + 1 else patternIndex
+            })
         }
+        columns.clear()
+        columns.addAll(updated)
     }
 
     fun onPatternRemoved(index: Int) {
-        segments.removeAll { it.patternIndex == index }
-        segments.replaceAll { segment ->
-            if (segment.patternIndex > index) {
-                segment.copy(patternIndex = segment.patternIndex - 1)
-            } else {
-                segment
-            }
+        val updated = columns.mapNotNull { column ->
+            val remapped = column.patternIndices.mapNotNull { patternIndex ->
+                when {
+                    patternIndex == index -> null
+                    patternIndex > index -> patternIndex - 1
+                    else -> patternIndex
+                }
+            }.distinct().sorted()
+            if (remapped.isEmpty()) null else SongColumn(remapped)
         }
+        columns.clear()
+        columns.addAll(updated)
     }
 
     fun sanitize(patternCount: Int) {
-        segments.removeAll { it.patternIndex !in 0 until patternCount }
-        while (segments.size > MAX_SEGMENTS) segments.removeAt(segments.lastIndex)
+        val updated = columns.mapNotNull { column ->
+            val valid = column.patternIndices.filter { it in 0 until patternCount }.distinct().sorted()
+            if (valid.isEmpty()) null else SongColumn(valid)
+        }
+        columns.clear()
+        columns.addAll(updated.take(MAX_COLUMNS))
     }
 
     companion object {
-        const val MAX_SEGMENTS = 128
+        const val MAX_COLUMNS = 128
     }
 }

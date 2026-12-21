@@ -38,10 +38,11 @@ Chaque lot est livré sur une branche dédiée avec une pull request vers `main`
   kit de démonstration embarqué.
 - **Lot 2 — Séquenceur de patterns** : grille pas-à-pas, signatures rythmiques,
   longueurs de pattern variables, vélocité par pas, tempo, lecture en boucle.
-- **Lot 3 — Mode chanson** : timeline horizontale de segments, chaque segment référençant
-  un pattern et 1 à 16 répétitions ; ajout, suppression, réordonnancement, lecture
-  enchaînée sample-accurate, playhead et arrêt en fin de chanson. Persistance locale
-  distincte du format .h2song.
+- **Lot 3 — Mode chanson** : grille avec une ligne par pattern et des colonnes de
+  patterns joués simultanément une seule fois ; la colonne dure jusqu'au plus long
+  pattern, puis la suivante démarre sample-accurate. Ajout, suppression et
+  réordonnancement des colonnes, playhead et arrêt en fin de chanson. Persistance
+  locale distincte du format .h2song, avec migration des anciennes timelines.
 - **Lot 4 — Effets audio** : buses natives par instrument, compresseur COMP, égalisation
   EQ à quatre bandes et réverbération REV ; activation par clic, presets par défaut et
   réglages par appui long dans un modal à potentiomètres.

@@ -44,7 +44,6 @@ import org.hydrogenoid.app.music.Pattern
 import org.hydrogenoid.app.music.PatternStore
 import org.hydrogenoid.app.music.Quantizer
 import org.hydrogenoid.app.music.Song
-import org.hydrogenoid.app.music.SongSegment
 import org.hydrogenoid.app.music.SongStore
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
@@ -107,7 +106,6 @@ class MainActivity : AppCompatActivity() {
             if (playbackMode == PlaybackMode.SONG) {
                 songView.setPlaybackPosition(
                     audioEngine.songSegmentIndex(),
-                    audioEngine.songRepetitionIndex(),
                     audioEngine.currentStep(),
                 )
             } else {
@@ -121,7 +119,7 @@ class MainActivity : AppCompatActivity() {
             } else if (transportState == TransportState.PLAYING) {
                 transportState = TransportState.STOPPED
                 if (playbackMode == PlaybackMode.SONG) {
-                    songView.setPlaybackPosition(-1, -1, -1)
+                    songView.setPlaybackPosition(-1, -1)
                 } else {
                     sequencerView.setPlayingStep(-1)
                 }
@@ -188,12 +186,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val songListener = object : SongView.Listener {
-        override fun onAddSegmentRequested() = addSongSegment()
-        override fun onDeleteSegmentRequested(index: Int) = deleteSongSegment(index)
-        override fun onMoveSegmentRequested(index: Int, direction: Int) =
-            moveSongSegment(index, direction)
-        override fun onPatternRequested(index: Int) = showSongPatternDialog(index)
-        override fun onRepetitionsRequested(index: Int) = showSongRepetitionsDialog(index)
+        override fun onAddColumnRequested() = addSongColumn()
+        override fun onDeleteColumnRequested(index: Int) = deleteSongColumn(index)
+        override fun onMoveColumnRequested(index: Int, direction: Int) =
+            moveSongColumn(index, direction)
+        override fun onPatternToggled(columnIndex: Int, patternIndex: Int) =
+            onSongPatternToggled(columnIndex, patternIndex)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -419,7 +417,7 @@ class MainActivity : AppCompatActivity() {
                     if (!uploadSong()) {
                         Toast.makeText(
                             this,
-                            if (song.segments.isEmpty()) {
+                            if (song.columns.isEmpty()) {
                                 R.string.song_empty_error
                             } else {
                                 R.string.song_invalid_pattern_error
@@ -461,7 +459,7 @@ class MainActivity : AppCompatActivity() {
         transportState = TransportState.STOPPED
         stopTransportPolling()
         sequencerView.setPlayingStep(-1)
-        if (::songView.isInitialized) songView.setPlaybackPosition(-1, -1, -1)
+        if (::songView.isInitialized) songView.setPlaybackPosition(-1, -1)
         updateTransportButtons()
     }
 
@@ -814,27 +812,26 @@ class MainActivity : AppCompatActivity() {
     // --- Chanson ---
 
     private fun uploadSong(): Boolean {
-        if (song.segments.isEmpty() || song.segments.size > Song.MAX_SEGMENTS) return false
-        if (song.segments.any { it.patternIndex !in patterns.indices }) return false
+        if (song.columns.isEmpty() || song.columns.size > Song.MAX_COLUMNS) return false
+        if (song.columns.any { column ->
+            column.patternIndices.isEmpty() || column.patternIndices.any { it !in patterns.indices }
+        }) return false
         audioEngine.setSongMode(true)
         audioEngine.clearSong()
-        audioEngine.setSongSegmentCount(song.segments.size)
-        song.segments.forEachIndexed { index, segment ->
-            val pattern = patterns[segment.patternIndex]
+        audioEngine.setSongSegmentCount(song.columns.size)
+        for (index in song.columns.indices) {
+            val column = song.columns[index]
+            val longest = column.longestPattern(patterns) ?: return false
             audioEngine.setSongSegmentInfo(
                 index,
-                segment.repetitions,
-                pattern.totalSteps,
-                pattern.numerator,
-                pattern.denominator,
+                1,
+                longest.totalSteps,
+                longest.numerator,
+                longest.denominator,
             )
-            pattern.forEachNote { step, instrumentIndex, velocity ->
-                audioEngine.setSongStepNote(
-                    index,
-                    step,
-                    pattern.instrumentIds[instrumentIndex],
-                    velocity,
-                )
+            column.mergedNotes(patterns).forEach { (key, velocity) ->
+                val (step, instrumentId) = key
+                audioEngine.setSongStepNote(index, step, instrumentId, velocity)
             }
         }
         return true
@@ -849,66 +846,48 @@ class MainActivity : AppCompatActivity() {
         scheduleSave()
     }
 
-    private fun addSongSegment() {
-        if (song.segments.size >= Song.MAX_SEGMENTS) {
-            Toast.makeText(this, R.string.song_too_many_segments, Toast.LENGTH_SHORT).show()
+    private fun addSongColumn() {
+        if (song.columns.size >= Song.MAX_COLUMNS) {
+            Toast.makeText(this, R.string.song_too_many_columns, Toast.LENGTH_SHORT).show()
             return
         }
         stopForSongEdit()
-        val index = (songView.selectedSegment() + 1).coerceIn(0, song.segments.size)
-        song.addSegment(currentPatternIndex.coerceIn(patterns.indices), index)
-        songView.setSelectedSegment(index)
+        val index = (songView.selectedColumn() + 1).coerceIn(0, song.columns.size)
+        song.addColumn(currentPatternIndex.coerceIn(patterns.indices), index)
         onSongChanged()
+        songView.setSelectedColumn(index)
     }
 
-    private fun deleteSongSegment(index: Int) {
-        if (index !in song.segments.indices) return
+    private fun deleteSongColumn(index: Int) {
+        if (index !in song.columns.indices) return
         stopForSongEdit()
-        song.removeSegment(index)
-        if (song.segments.isNotEmpty()) {
-            songView.setSelectedSegment(minOf(index, song.segments.lastIndex))
+        song.removeColumn(index)
+        onSongChanged()
+        if (song.columns.isNotEmpty()) {
+            songView.setSelectedColumn(minOf(index, song.columns.lastIndex))
         }
-        onSongChanged()
     }
 
-    private fun moveSongSegment(index: Int, direction: Int) {
+    private fun moveSongColumn(index: Int, direction: Int) {
         val target = index + direction
-        if (index !in song.segments.indices || target !in song.segments.indices) return
+        if (index !in song.columns.indices || target !in song.columns.indices) return
         stopForSongEdit()
-        song.moveSegment(index, target)
-        songView.setSelectedSegment(target)
+        song.moveColumn(index, target)
         onSongChanged()
+        songView.setSelectedColumn(target)
     }
 
-    private fun showSongPatternDialog(index: Int) {
-        if (index !in song.segments.indices) return
-        AlertDialog.Builder(this)
-            .setTitle(R.string.song_pattern_dialog_title)
-            .setItems(patterns.indices.map { patternDisplayName(it) }.toTypedArray()) { _, which ->
-                stopForSongEdit()
-                song.setPatternIndex(index, which)
-                songView.setSelectedSegment(index)
-                onSongChanged()
-            }
-            .show()
-    }
-
-    private fun showSongRepetitionsDialog(index: Int) {
-        val segment = song.segments.getOrNull(index) ?: return
-        AlertDialog.Builder(this)
-            .setTitle(R.string.song_repetitions_dialog_title)
-            .setSingleChoiceItems(
-                (1..SongSegment.MAX_REPETITIONS).map { it.toString() }.toTypedArray(),
-                segment.repetitions - 1,
-            ) { dialog, which ->
-                stopForSongEdit()
-                song.setRepetitions(index, which + 1)
-                songView.setSelectedSegment(index)
-                onSongChanged()
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+    private fun onSongPatternToggled(columnIndex: Int, patternIndex: Int) {
+        val column = song.columns.getOrNull(columnIndex) ?: return
+        if (patternIndex !in patterns.indices) return
+        if (patternIndex in column.patternIndices && column.patternIndices.size == 1) {
+            Toast.makeText(this, R.string.song_column_not_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopForSongEdit()
+        if (!song.togglePattern(columnIndex, patternIndex)) return
+        onSongChanged()
+        songView.setSelectedColumn(columnIndex)
     }
 
     // --- Pads et enregistrement ---

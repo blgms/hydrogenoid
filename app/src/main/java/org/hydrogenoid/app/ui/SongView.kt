@@ -3,20 +3,21 @@ package org.hydrogenoid.app.ui
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.AppCompatButton
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import org.hydrogenoid.app.R
 import org.hydrogenoid.app.music.Pattern
 import org.hydrogenoid.app.music.Song
+import org.hydrogenoid.app.music.SongColumn
 
 class SongView @JvmOverloads constructor(
     context: Context,
@@ -24,11 +25,10 @@ class SongView @JvmOverloads constructor(
 ) : LinearLayout(context, attrs) {
 
     interface Listener {
-        fun onAddSegmentRequested()
-        fun onDeleteSegmentRequested(index: Int)
-        fun onMoveSegmentRequested(index: Int, direction: Int)
-        fun onPatternRequested(index: Int)
-        fun onRepetitionsRequested(index: Int)
+        fun onAddColumnRequested()
+        fun onDeleteColumnRequested(index: Int)
+        fun onMoveColumnRequested(index: Int, direction: Int)
+        fun onPatternToggled(columnIndex: Int, patternIndex: Int)
     }
 
     var listener: Listener? = null
@@ -38,16 +38,19 @@ class SongView @JvmOverloads constructor(
     private var patterns: List<Pattern> = emptyList()
     private var selectedIndex = -1
     private var playingIndex = -1
-    private var playingRepetition = -1
     private var playingStep = -1
 
     private val statusText: TextView
     private val progressBar: ProgressBar
-    private val recyclerView: RecyclerView
-    private val adapter: SongAdapter
     private val deleteButton: AppCompatButton
     private val leftButton: AppCompatButton
     private val rightButton: AppCompatButton
+    private val labelsContainer = LinearLayout(context).apply { orientation = VERTICAL }
+    private val columnsContainer = LinearLayout(context).apply { orientation = HORIZONTAL }
+    private val horizontalScroll = HorizontalScrollView(context)
+    private val columnHeaders = mutableListOf<TextView>()
+    private val columnCells = mutableListOf<MutableList<AppCompatButton>>()
+    private val columnViews = mutableListOf<LinearLayout>()
 
     init {
         orientation = VERTICAL
@@ -64,16 +67,16 @@ class SongView @JvmOverloads constructor(
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         toolbar.addView(toolButton("+", R.string.cd_song_add) {
-            listener?.onAddSegmentRequested()
+            listener?.onAddColumnRequested()
         })
         leftButton = toolButton("◀", R.string.cd_song_move_left) {
-            if (selectedIndex >= 0) listener?.onMoveSegmentRequested(selectedIndex, -1)
+            if (selectedIndex >= 0) listener?.onMoveColumnRequested(selectedIndex, -1)
         }
         rightButton = toolButton("▶", R.string.cd_song_move_right) {
-            if (selectedIndex >= 0) listener?.onMoveSegmentRequested(selectedIndex, 1)
+            if (selectedIndex >= 0) listener?.onMoveColumnRequested(selectedIndex, 1)
         }
         deleteButton = toolButton("✕", R.string.cd_song_delete) {
-            if (selectedIndex >= 0) listener?.onDeleteSegmentRequested(selectedIndex)
+            if (selectedIndex >= 0) listener?.onDeleteColumnRequested(selectedIndex)
         }
         toolbar.addView(leftButton)
         toolbar.addView(rightButton)
@@ -86,7 +89,8 @@ class SongView @JvmOverloads constructor(
         statusText = TextView(context).apply {
             textSize = 13f
             setPadding(0, dp(8), 0, dp(4))
-            maxLines = 2
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
         }
         addView(statusText, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -102,13 +106,29 @@ class SongView @JvmOverloads constructor(
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
 
-        recyclerView = RecyclerView(context).apply {
-            layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
-            itemAnimator = null
-        }
-        adapter = SongAdapter()
-        recyclerView.adapter = adapter
-        addView(recyclerView, LinearLayout.LayoutParams(
+        val verticalScroll = ScrollView(context).apply { isFillViewport = true }
+        val content = LinearLayout(context).apply { orientation = HORIZONTAL }
+        labelsContainer.layoutParams = LinearLayout.LayoutParams(
+            dp(LABEL_WIDTH),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        )
+        content.addView(labelsContainer)
+        horizontalScroll.isFillViewport = true
+        horizontalScroll.layoutParams = LinearLayout.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            1f,
+        )
+        horizontalScroll.addView(columnsContainer, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        content.addView(horizontalScroll)
+        verticalScroll.addView(content, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        addView(verticalScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             0,
             1f,
@@ -117,46 +137,37 @@ class SongView @JvmOverloads constructor(
         updateStatus()
     }
 
-    fun selectedSegment(): Int = selectedIndex
+    fun selectedColumn(): Int = selectedIndex
 
-    fun setSelectedSegment(index: Int) {
-        if (song?.segments?.indices?.contains(index) == true) {
-            selectedIndex = index
-            adapter.notifyDataSetChanged()
-            recyclerView.smoothScrollToPosition(index)
-            updateToolbarState()
-            updateStatus()
-        }
+    fun setSelectedColumn(index: Int) {
+        if (song?.columns?.indices?.contains(index) == true) selectColumn(index)
     }
 
     fun setSong(song: Song, patterns: List<Pattern>) {
         this.song = song
         this.patterns = patterns
-        selectedIndex = if (song.segments.isEmpty()) {
+        selectedIndex = if (song.columns.isEmpty()) {
             -1
         } else {
-            selectedIndex.coerceIn(0, song.segments.lastIndex)
+            selectedIndex.coerceIn(0, song.columns.lastIndex)
         }
-        if (playingIndex !in song.segments.indices) {
+        if (playingIndex !in song.columns.indices) {
             playingIndex = -1
-            playingRepetition = -1
             playingStep = -1
         }
-        adapter.notifyDataSetChanged()
+        rebuildGrid()
         updateToolbarState()
         updateProgress()
         updateStatus()
     }
 
-    fun setPlaybackPosition(segmentIndex: Int, repetitionIndex: Int, step: Int) {
+    fun setPlaybackPosition(columnIndex: Int, step: Int) {
         val previousIndex = playingIndex
-        val previousRepetition = playingRepetition
-        playingIndex = segmentIndex
-        playingRepetition = repetitionIndex
+        playingIndex = columnIndex
         playingStep = step
-        if (previousIndex != segmentIndex || previousRepetition != repetitionIndex) {
-            adapter.updatePlayhead(recyclerView, previousIndex, segmentIndex)
-            if (segmentIndex >= 0) recyclerView.smoothScrollToPosition(segmentIndex)
+        if (previousIndex != columnIndex) {
+            updateColumnVisuals()
+            if (columnIndex >= 0) scrollToColumn(columnIndex)
         }
         updateProgress()
         updateStatus()
@@ -183,155 +194,202 @@ class SongView @JvmOverloads constructor(
         setOnClickListener { action() }
     }
 
-    private fun selectSegment(index: Int) {
-        if (song?.segments?.indices?.contains(index) != true) return
+    private fun rebuildGrid() {
+        labelsContainer.removeAllViews()
+        columnsContainer.removeAllViews()
+        columnHeaders.clear()
+        columnCells.clear()
+        columnViews.clear()
+
+        labelsContainer.addView(TextView(context).apply {
+            text = context.getString(R.string.song_pattern_header)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(180, 180, 180))
+            background = headerBackground(playing = false, selected = false)
+        }, rowParams(HEADER_HEIGHT))
+        patterns.indices.forEach { index ->
+            labelsContainer.addView(TextView(context).apply {
+                text = patternDisplayName(index)
+                textSize = 13f
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                background = cellBackground(active = false, playing = false, selected = false)
+            }, rowParams(ROW_HEIGHT))
+        }
+
+        song?.columns?.indices?.forEach { columnIndex ->
+            val columnView = LinearLayout(context).apply { orientation = VERTICAL }
+            val header = TextView(context).apply {
+                text = context.getString(R.string.song_column_number, columnIndex + 1)
+                textSize = 12f
+                gravity = Gravity.CENTER
+            }
+            columnHeaders.add(header)
+            columnView.addView(header, rowParams(HEADER_HEIGHT))
+            val cells = mutableListOf<AppCompatButton>()
+            patterns.indices.forEach { patternIndex ->
+                val cell = AppCompatButton(context).apply {
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setAllCaps(false)
+                    setMinimumWidth(0)
+                    setMinimumHeight(0)
+                    setPadding(0, 0, 0, 0)
+                    backgroundTintList = null
+                    setOnClickListener {
+                        selectColumn(columnIndex)
+                        listener?.onPatternToggled(columnIndex, patternIndex)
+                    }
+                }
+                cells.add(cell)
+                columnView.addView(cell, rowParams(ROW_HEIGHT))
+            }
+            columnCells.add(cells)
+            columnViews.add(columnView)
+            columnsContainer.addView(columnView, LinearLayout.LayoutParams(
+                dp(COLUMN_WIDTH),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        updateColumnVisuals()
+        if (selectedIndex >= 0) scrollToColumn(selectedIndex)
+    }
+
+    private fun selectColumn(index: Int) {
+        if (song?.columns?.indices?.contains(index) != true) return
         selectedIndex = index
-        adapter.notifyDataSetChanged()
-        recyclerView.smoothScrollToPosition(index)
+        updateColumnVisuals()
         updateToolbarState()
         updateStatus()
+        scrollToColumn(index)
+    }
+
+    private fun updateColumnVisuals() {
+        val currentSong = song ?: return
+        for (columnIndex in columnHeaders.indices) {
+            val column = currentSong.columns.getOrNull(columnIndex) ?: continue
+            val playing = columnIndex == playingIndex
+            val selected = columnIndex == selectedIndex
+            val header = columnHeaders[columnIndex]
+            header.background = headerBackground(playing, selected)
+            header.setTextColor(if (playing) Color.BLACK else Color.WHITE)
+            columnCells.getOrNull(columnIndex)?.forEachIndexed { patternIndex, cell ->
+                val active = patternIndex in column.patternIndices
+                cell.text = if (active) context.getString(R.string.song_cell_active) else ""
+                cell.setTextColor(if (active) Color.BLACK else Color.WHITE)
+                cell.background = cellBackground(active, playing, selected)
+                cell.contentDescription = context.getString(
+                    if (active) R.string.song_cell_selected else R.string.song_cell_unselected,
+                    patternDisplayName(patternIndex),
+                    columnIndex + 1,
+                )
+            }
+        }
     }
 
     private fun updateToolbarState() {
-        val hasSelection = selectedIndex >= 0 && selectedIndex < (song?.segments?.size ?: 0)
+        val columnCount = song?.columns?.size ?: 0
+        val hasSelection = selectedIndex >= 0 && selectedIndex < columnCount
         deleteButton.isEnabled = hasSelection
         leftButton.isEnabled = hasSelection && selectedIndex > 0
-        rightButton.isEnabled = hasSelection && selectedIndex < (song?.segments?.size ?: 0) - 1
+        rightButton.isEnabled = hasSelection && selectedIndex < columnCount - 1
     }
 
     private fun updateProgress() {
-        val segment = song?.segments?.getOrNull(playingIndex)
-        val pattern = segment?.let { patterns.getOrNull(it.patternIndex) }
-        if (segment == null || pattern == null || playingStep < 0) {
+        val column = song?.columns?.getOrNull(playingIndex)
+        val totalSteps = column?.totalSteps(patterns) ?: 0
+        if (column == null || totalSteps <= 0 || playingStep < 0) {
             progressBar.visibility = GONE
             return
         }
         progressBar.visibility = VISIBLE
-        progressBar.max = pattern.totalSteps
-        progressBar.progress = (playingStep + 1).coerceIn(0, pattern.totalSteps)
+        progressBar.max = totalSteps
+        progressBar.progress = (playingStep + 1).coerceIn(0, totalSteps)
     }
 
     private fun updateStatus() {
         val currentSong = song
-        if (currentSong == null || currentSong.segments.isEmpty()) {
+        if (currentSong == null || currentSong.columns.isEmpty()) {
             statusText.text = context.getString(R.string.song_empty)
             return
         }
-        val playingSegment = currentSong.segments.getOrNull(playingIndex)
-        if (playingSegment != null && playingStep >= 0) {
-            val pattern = patterns.getOrNull(playingSegment.patternIndex)
+        val playingColumn = currentSong.columns.getOrNull(playingIndex)
+        if (playingColumn != null && playingStep >= 0) {
             statusText.text = context.getString(
                 R.string.song_playback_status,
                 playingIndex + 1,
-                currentSong.segments.size,
-                patternDisplayName(playingSegment.patternIndex),
-                playingRepetition + 1,
-                playingSegment.repetitions,
+                currentSong.columns.size,
+                columnPatternNames(playingColumn),
                 playingStep + 1,
-                pattern?.totalSteps ?: 0,
+                playingColumn.totalSteps(patterns),
             )
         } else {
-            val selected = currentSong.segments.getOrNull(selectedIndex)
-            statusText.text = context.getString(
-                R.string.song_idle_status,
-                currentSong.segments.size,
+            val selected = currentSong.columns.getOrNull(selectedIndex)
+            val patternNames = selected?.let { columnPatternNames(it) }
+                ?: context.getString(R.string.song_no_selection)
+            statusText.text = resources.getQuantityString(
+                R.plurals.song_idle_status,
+                currentSong.columns.size,
+                currentSong.columns.size,
                 selectedIndex + 1,
-                selected?.patternIndex?.let { patternDisplayName(it) } ?: "—",
+                patternNames,
             )
         }
     }
+
+    private fun columnPatternNames(column: SongColumn): String =
+        column.patternIndices.joinToString(", ") { patternDisplayName(it) }
 
     private fun patternDisplayName(index: Int): String =
         patterns.getOrNull(index)?.name
             ?: context.getString(R.string.pattern_name_format, index + 1)
 
-    private fun dp(value: Int): Int = (value * density).toInt()
-
-    private inner class SongAdapter : RecyclerView.Adapter<SongHolder>() {
-        override fun getItemCount(): Int = song?.segments?.size ?: 0
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SongHolder {
-            val card = LinearLayout(parent.context).apply {
-                orientation = VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                layoutParams = ViewGroup.MarginLayoutParams(dp(128), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
-            }
-            val number = TextView(parent.context).apply {
-                textSize = 11f
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(180, 180, 180))
-            }
-            val pattern = TextView(parent.context).apply {
-                textSize = 14f
-                gravity = Gravity.CENTER
-                maxLines = 3
-                setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f,
-                )
-            }
-            val repetitions = TextView(parent.context).apply {
-                textSize = 18f
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(255, 213, 74))
-                setPadding(0, dp(8), 0, 0)
-            }
-            card.addView(number)
-            card.addView(pattern)
-            card.addView(repetitions)
-            return SongHolder(card, number, pattern, repetitions)
-        }
-
-        override fun onBindViewHolder(holder: SongHolder, position: Int) {
-            bindCard(holder, position)
-        }
-
-        fun updatePlayhead(recyclerView: RecyclerView, previousIndex: Int, newIndex: Int) {
-            for (position in setOf(previousIndex, newIndex)) {
-                if (position < 0 || position >= itemCount) continue
-                val holder = recyclerView.findViewHolderForAdapterPosition(position) as? SongHolder
-                if (holder != null) bindCard(holder, position)
-            }
+    private fun scrollToColumn(index: Int) {
+        if (index !in columnViews.indices) return
+        horizontalScroll.post {
+            val view = columnViews.getOrNull(index) ?: return@post
+            val target = view.left - (horizontalScroll.width - view.width) / 2
+            horizontalScroll.smoothScrollTo(target.coerceAtLeast(0), 0)
         }
     }
 
-    private fun bindCard(holder: SongHolder, position: Int) {
-        val segment = song?.segments?.getOrNull(position) ?: return
-        val pattern = patterns.getOrNull(segment.patternIndex)
-        holder.number.text = context.getString(R.string.song_segment_number, position + 1)
-        holder.pattern.text = if (pattern != null) {
-            context.getString(
-                R.string.song_segment_pattern,
-                patternDisplayName(segment.patternIndex),
-                pattern.numerator,
-                pattern.denominator,
-            )
-        } else {
-            context.getString(R.string.song_invalid_pattern)
-        }
-        holder.repetitions.text = context.getString(
-            R.string.song_repetitions_format,
-            segment.repetitions,
+    private fun rowParams(height: Int) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        dp(height),
+    ).apply {
+        setMargins(dp(2), dp(2), dp(2), dp(2))
+    }
+
+    private fun headerBackground(playing: Boolean, selected: Boolean) = GradientDrawable().apply {
+        cornerRadius = 6f * density
+        setColor(when {
+            playing -> Color.rgb(255, 213, 74)
+            selected -> Color.rgb(70, 70, 70)
+            else -> Color.rgb(35, 35, 35)
+        })
+        setStroke(
+            if (playing || selected) dp(2) else dp(1),
+            when {
+                playing -> Color.rgb(255, 213, 74)
+                selected -> Color.WHITE
+                else -> Color.rgb(80, 80, 80)
+            },
         )
-        holder.itemView.setOnClickListener { selectSegment(position) }
-        holder.pattern.setOnClickListener {
-            selectSegment(position)
-            listener?.onPatternRequested(position)
-        }
-        holder.repetitions.setOnClickListener {
-            selectSegment(position)
-            listener?.onRepetitionsRequested(position)
-        }
-        val playing = position == playingIndex
-        val selected = position == selectedIndex
-        holder.itemView.background = GradientDrawable().apply {
-            cornerRadius = 8f * density
-            setColor(if (playing) Color.rgb(90, 70, 20) else Color.rgb(40, 40, 40))
+    }
+
+    private fun cellBackground(active: Boolean, playing: Boolean, selected: Boolean) =
+        GradientDrawable().apply {
+            cornerRadius = 5f * density
+            setColor(when {
+                active -> Color.rgb(255, 213, 74)
+                playing -> Color.rgb(90, 70, 20)
+                else -> Color.rgb(40, 40, 40)
+            })
             setStroke(
                 if (playing || selected) dp(2) else dp(1),
                 when {
@@ -341,12 +399,13 @@ class SongView @JvmOverloads constructor(
                 },
             )
         }
-    }
 
-    private inner class SongHolder(
-        view: View,
-        val number: TextView,
-        val pattern: TextView,
-        val repetitions: TextView,
-    ) : RecyclerView.ViewHolder(view)
+    private fun dp(value: Int): Int = (value * density).toInt()
+
+    private companion object {
+        const val HEADER_HEIGHT = 40
+        const val ROW_HEIGHT = 56
+        const val COLUMN_WIDTH = 72
+        const val LABEL_WIDTH = 96
+    }
 }
