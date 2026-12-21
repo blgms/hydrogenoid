@@ -9,12 +9,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.text.InputFilter
+import android.text.InputType
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -376,6 +379,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.buttonPatternAdd).setOnClickListener { addPattern() }
         buttonClearPattern.setOnClickListener { confirmClearPattern() }
         buttonPatternName.setOnClickListener { showPatternListDialog() }
+        buttonPatternName.setOnLongClickListener {
+            showRenamePatternDialog()
+            true
+        }
         buttonSignature.setOnClickListener { showSignatureDialog() }
         buttonBpm.setOnClickListener { showBpmDialog() }
         buttonBpm.setOnLongClickListener {
@@ -517,7 +524,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(if (delete) R.string.delete_pattern_title else R.string.clear_pattern_title)
             .setMessage(
                 if (delete) {
-                    getString(R.string.delete_pattern_message, currentPatternIndex + 1)
+                    getString(R.string.delete_pattern_message, patternDisplayName(currentPatternIndex))
                 } else {
                     getString(R.string.clear_pattern_message)
                 },
@@ -618,12 +625,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun patternDisplayName(index: Int): String =
+        patterns.getOrNull(index)?.name
+            ?: getString(R.string.pattern_name_format, index + 1)
+
     private fun updatePatternBar() {
         val pattern = patterns[currentPatternIndex]
         if (playbackMode == PlaybackMode.PATTERN) {
             audioEngine.setMetronomeSignature(pattern.numerator, pattern.denominator)
         }
-        buttonPatternName.text = getString(R.string.pattern_name_format, currentPatternIndex + 1)
+        val displayName = patternDisplayName(currentPatternIndex)
+        buttonPatternName.text = displayName
+        buttonPatternName.contentDescription = getString(R.string.cd_pattern_name, displayName)
         updateClearPatternDescription()
         buttonSignature.text = getString(
             R.string.signature_format, pattern.numerator, pattern.denominator,
@@ -644,9 +657,39 @@ class MainActivity : AppCompatActivity() {
     private fun showPatternListDialog() {
         AlertDialog.Builder(this)
             .setTitle(R.string.pattern_dialog_title)
-            .setItems(patterns.indices.map {
-                getString(R.string.pattern_name_format, it + 1)
-            }.toTypedArray()) { _, which -> selectPattern(which) }
+            .setItems(patterns.indices.map { patternDisplayName(it) }.toTypedArray()) { _, which ->
+                selectPattern(which)
+            }
+            .show()
+    }
+
+    private fun showRenamePatternDialog() {
+        val pattern = patterns[currentPatternIndex]
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(Pattern.MAX_NAME_LENGTH))
+            hint = getString(R.string.pattern_rename_hint, currentPatternIndex + 1)
+            setText(pattern.name)
+            setSelection(text.length)
+        }
+        val container = LinearLayout(this).apply {
+            setPadding(32, 24, 32, 0)
+            addView(input, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.rename_pattern_title)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                pattern.rename(input.text.toString())
+                updatePatternBar()
+                if (::songView.isInitialized) songView.setSong(song, patterns)
+                scheduleSave()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -841,9 +884,7 @@ class MainActivity : AppCompatActivity() {
         if (index !in song.segments.indices) return
         AlertDialog.Builder(this)
             .setTitle(R.string.song_pattern_dialog_title)
-            .setItems(patterns.indices.map {
-                getString(R.string.pattern_name_format, it + 1)
-            }.toTypedArray()) { _, which ->
+            .setItems(patterns.indices.map { patternDisplayName(it) }.toTypedArray()) { _, which ->
                 stopForSongEdit()
                 song.setPatternIndex(index, which)
                 songView.setSelectedSegment(index)

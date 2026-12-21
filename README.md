@@ -101,6 +101,15 @@ Lots à venir :
 - Limites du MVP : 128 segments maximum, pas d’édition des notes dans la
   timeline et pas de boucle automatique de la chanson.
 
+## Correctifs 0.6.1
+
+- **Patterns renommables** : appui long sur le bouton du pattern courant pour
+  saisir un nom de 32 caractères maximum ; un appui simple ouvre toujours le
+  sélecteur. Laisser le nom vide restaure « Pattern X ».
+- Les noms apparaissent dans les sélecteurs et la timeline de chanson, sont
+  sauvegardés dans `patterns.txt` (format v2) et ne interrompent pas la lecture.
+  Les sauvegardes v1 restent compatibles.
+
 ## Correctifs 0.5.5
 
 - **Play/Pause fusionnés** : un seul bouton affiche ▶ avec filigrane jaune hors

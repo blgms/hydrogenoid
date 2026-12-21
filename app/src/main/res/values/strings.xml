@@ -33,7 +33,7 @@
     <string name="clear_pattern_title">Effacer le pattern ?</string>
     <string name="clear_pattern_message">Toutes les notes du pattern courant seront supprimées.</string>
     <string name="delete_pattern_title">Supprimer le pattern ?</string>
-    <string name="delete_pattern_message">Le pattern %1$d, déjà vide, sera supprimé de la liste.</string>
+    <string name="delete_pattern_message">Le pattern %1$s, déjà vide, sera supprimé de la liste.</string>
     <string name="last_pattern_error">Impossible de supprimer le dernier pattern.</string>
     <string name="cd_play">Lecture</string>
     <string name="cd_pause">Pause</string>
@@ -45,6 +45,9 @@
     <string name="cd_close">Fermer</string>
     <string name="pattern_name_default">Pattern 1</string>
     <string name="pattern_name_format">Pattern %1$d</string>
+    <string name="cd_pattern_name">Pattern %1$s, appui long pour renommer</string>
+    <string name="rename_pattern_title">Renommer le pattern</string>
+    <string name="pattern_rename_hint">Nom personnalisé (vide : Pattern %1$d)</string>
     <string name="signature_default">4/4</string>
     <string name="signature_format">%1$d/%2$d</string>
     <string name="signature_bars_label">mesures</string>
@@ -70,10 +73,10 @@
     <string name="sequencer_velocity_title">Vélocité de la note</string>
     <string name="sequencer_velocity_format">%1$.2f</string>
     <string name="song_empty">Timeline vide — ajoutez un segment avec +.</string>
-    <string name="song_idle_status">%1$d segment(s) · segment %2$d sélectionné · Pattern %3$d</string>
-    <string name="song_playback_status">Segment %1$d/%2$d · Pattern %3$d · rép. %4$d/%5$d · pas %6$d/%7$d</string>
+    <string name="song_idle_status">%1$d segment(s) · segment %2$d sélectionné · %3$s</string>
+    <string name="song_playback_status">Segment %1$d/%2$d · %3$s · rép. %4$d/%5$d · pas %6$d/%7$d</string>
     <string name="song_segment_number">%1$d</string>
-    <string name="song_segment_pattern">Pattern %1$d\n%2$d/%3$d</string>
+    <string name="song_segment_pattern">%1$s\n%2$d/%3$d</string>
     <string name="song_invalid_pattern">Pattern indisponible</string>
     <string name="song_repetitions_format">× %1$d</string>
     <string name="cd_song_add">Ajouter un segment</string>

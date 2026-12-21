@@ -224,7 +224,7 @@ class SongView @JvmOverloads constructor(
                 R.string.song_playback_status,
                 playingIndex + 1,
                 currentSong.segments.size,
-                playingSegment.patternIndex + 1,
+                patternDisplayName(playingSegment.patternIndex),
                 playingRepetition + 1,
                 playingSegment.repetitions,
                 playingStep + 1,
@@ -236,10 +236,14 @@ class SongView @JvmOverloads constructor(
                 R.string.song_idle_status,
                 currentSong.segments.size,
                 selectedIndex + 1,
-                selected?.patternIndex?.plus(1) ?: 0,
+                selected?.patternIndex?.let { patternDisplayName(it) } ?: "—",
             )
         }
     }
+
+    private fun patternDisplayName(index: Int): String =
+        patterns.getOrNull(index)?.name
+            ?: context.getString(R.string.pattern_name_format, index + 1)
 
     private fun dp(value: Int): Int = (value * density).toInt()
 
@@ -303,7 +307,7 @@ class SongView @JvmOverloads constructor(
         holder.pattern.text = if (pattern != null) {
             context.getString(
                 R.string.song_segment_pattern,
-                segment.patternIndex + 1,
+                patternDisplayName(segment.patternIndex),
                 pattern.numerator,
                 pattern.denominator,
             )

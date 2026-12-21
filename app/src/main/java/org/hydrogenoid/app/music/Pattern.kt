@@ -14,6 +14,9 @@ package org.hydrogenoid.app.music
  */
 class Pattern(instrumentIds: List<Int>) {
 
+    var name: String? = null
+        private set
+
     var numerator: Int = 4
         private set
     var denominator: Int = 4
@@ -36,6 +39,11 @@ class Pattern(instrumentIds: List<Int>) {
     init {
         require(instrumentIds.size <= MAX_INSTRUMENTS) { "Trop d'instruments" }
         require(totalSteps <= MAX_STEPS) { "Pattern trop long" }
+    }
+
+    fun rename(value: String) {
+        val trimmed = value.trim().take(MAX_NAME_LENGTH)
+        name = trimmed.takeIf { it.isNotEmpty() }
     }
 
     fun setTimeSignature(numerator: Int, denominator: Int, bars: Int) {
@@ -120,6 +128,7 @@ class Pattern(instrumentIds: List<Int>) {
         const val MAX_BARS = 4
         const val MAX_STEPS = 256
         const val MAX_INSTRUMENTS = 32
+        const val MAX_NAME_LENGTH = 32
         const val DEFAULT_VELOCITY = 0.8f
     }
 }
