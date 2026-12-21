@@ -31,6 +31,7 @@ struct Instrument {
     float panR = 1.0f;
     float gain = 1.0f;
     bool muted = false;
+    bool soloed = false;
     bool applyVelocity = true;
 };
 
@@ -197,6 +198,8 @@ public:
         if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
         Instrument& instrument = instruments_[instrumentId];
         if (instrument.muted) return;
+        // Dès qu'au moins un instrument est en solo, les autres sont silencieux.
+        if (soloCount_ > 0 && !instrument.soloed) return;
 
         // Couche dont la plage [min, max) contient la vélocité.
         Layer* selected = nullptr;
@@ -301,6 +304,12 @@ public:
             }
             output[2 * f] = std::tanh(left * masterVolume_);
             output[2 * f + 1] = std::tanh(right * masterVolume_);
+            if (monoOutput_) {
+                // Bouton S/M de la piste maître : sommation stéréo → mono.
+                const float mono = (output[2 * f] + output[2 * f + 1]) * 0.5f;
+                output[2 * f] = mono;
+                output[2 * f + 1] = mono;
+            }
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -309,6 +318,8 @@ public:
     Instrument instruments_[kMaxInstruments];
     Voice voices_[kMaxVoices];
     float masterVolume_ = 1.0f;
+    bool monoOutput_ = false;
+    int soloCount_ = 0;
     int32_t sampleRate_;
     oboe::AudioStream* stream_ = nullptr;
     int nextVoice_ = 0;
@@ -370,6 +381,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearInstrument(JNIEnv*, jclass
     for (auto& voice : engine->voices_) {
         if (voice.active && voice.instrumentId == instrumentId) voice.active = false;
     }
+    if (engine->instruments_[instrumentId].soloed) engine->soloCount_--;
     engine->instruments_[instrumentId] = Instrument();
 }
 
@@ -402,7 +414,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeAddLayer(JNIEnv* env, jclass, j
 extern "C" JNIEXPORT void JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetInstrumentParams(
     JNIEnv*, jclass, jlong handle, jint instrumentId, jfloat volume, jfloat panL, jfloat panR,
-    jfloat gain, jboolean muted, jboolean applyVelocity) {
+    jfloat gain, jboolean muted, jboolean soloed, jboolean applyVelocity) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
@@ -412,7 +424,19 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetInstrumentParams(
     instrument.panR = panR;
     instrument.gain = gain;
     instrument.muted = muted;
+    if (instrument.soloed != (bool) soloed) {
+        engine->soloCount_ += soloed ? 1 : -1;
+        instrument.soloed = soloed;
+    }
     instrument.applyVelocity = applyVelocity;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMonoOutput(JNIEnv*, jclass, jlong handle,
+                                                               jboolean mono) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->monoOutput_ = mono;
 }
 
 extern "C" JNIEXPORT void JNICALL

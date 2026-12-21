@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="84dp"
+    android:layout_height="match_parent"
+    android:layout_margin="3dp"
+    android:background="@drawable/bg_strip"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="4dp">
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_comp"
+        android:textSize="9sp" />
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_sat"
+        android:textSize="9sp" />
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_rev"
+        android:textSize="9sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <org.hydrogenoid.app.ui.VerticalLabelView
+            android:id="@+id/mixerName"
+            android:layout_width="22dp"
+            android:layout_height="match_parent" />
+
+        <org.hydrogenoid.app.ui.VerticalSliderView
+            android:id="@+id/mixerVolume"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <org.hydrogenoid.app.ui.KnobView
+        android:id="@+id/mixerPan"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="center" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/mixerSolo"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="34dp"
+            android:text="@string/mixer_solo"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/mixerMute"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="34dp"
+            android:text="@string/mixer_mute"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+</LinearLayout>

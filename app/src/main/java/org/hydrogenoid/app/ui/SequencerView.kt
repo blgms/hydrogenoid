@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Color
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.hydrogenoid.app.R
@@ -16,13 +18,13 @@ import org.hydrogenoid.app.music.Pattern
 
 /**
  * Grille du séquenceur et panneau de vélocité. Les contrôles de transport
- * vivent dans la barre du haut (MainActivity) ; cette vue ne gère que la
- * grille et l'édition des notes.
+ * vivent dans la barre du haut (MainActivity).
  *
  * Interaction : un clic sur une cellule la sélectionne, crée la note si elle
- * est vide (vélocité par défaut, avec aperçu sonore via le listener) et ouvre
- * le panneau vertical de vélocité à droite. Un second clic sur la cellule
- * sélectionnée supprime la note. Le panneau se ferme par sa croix.
+ * est vide (aperçu sonore via le listener) et ouvre le panneau vertical de
+ * vélocité à droite ; un second clic sur la cellule sélectionnée supprime la
+ * note. Pincement horizontal pour zoomer le nombre d'étapes visibles
+ * (16 étapes sur la largeur par défaut).
  */
 class SequencerView @JvmOverloads constructor(
     context: Context,
@@ -33,7 +35,6 @@ class SequencerView @JvmOverloads constructor(
         /** Création, édition ou suppression (velocity = 0) d'une note. */
         fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float)
         fun onPreviewRequested(instrumentIndex: Int, velocity: Float)
-        fun onPatternCleared()
     }
 
     var listener: Listener? = null
@@ -47,35 +48,42 @@ class SequencerView @JvmOverloads constructor(
     private var selectedInstrument = -1
 
     private val density = resources.displayMetrics.density
-    private val columnWidth = (COLUMN_WIDTH_DP * density).toInt()
     private val cellHeight = (CELL_HEIGHT_DP * density).toInt()
     private val headerHeight = (HEADER_HEIGHT_DP * density).toInt()
+    private val minColumnWidth = (MIN_COLUMN_DP * density).toInt()
+    private val maxColumnWidth = (MAX_COLUMN_DP * density).toInt()
+    private var columnWidth = (DEFAULT_COLUMN_DP * density).toInt()
+    private var zoomInitialized = false
+    private var pendingZoomFactor = 1f
 
     private val namesColumn: LinearLayout
-    private val adapter: SequencerAdapter
+    private val stepsRecycler: RecyclerView
+    private lateinit var adapter: SequencerAdapter
     private val velocityPanel: LinearLayout
     private val velocitySlider: VerticalSliderView
     private val velocityValueText: TextView
     private val velocityInstrumentText: TextView
 
+    private val scaleDetector = ScaleGestureDetector(context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                pendingZoomFactor *= detector.scaleFactor
+                return true
+            }
+
+            override fun onScaleEnd(detector: ScaleGestureDetector) {
+                val newWidth = (columnWidth * pendingZoomFactor).toInt()
+                    .coerceIn(minColumnWidth, maxColumnWidth)
+                pendingZoomFactor = 1f
+                if (newWidth != columnWidth) {
+                    columnWidth = newWidth
+                    adapter.setColumnWidth(newWidth)
+                }
+            }
+        })
+
     init {
         orientation = VERTICAL
-
-        val hintRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        hintRow.addView(TextView(context).apply {
-            text = context.getString(R.string.sequencer_hint)
-            textSize = 11f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        val clearButton = Button(context).apply {
-            text = context.getString(R.string.sequencer_clear)
-            textSize = 12f
-        }
-        hintRow.addView(clearButton)
-        addView(hintRow)
 
         val mainRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -101,13 +109,25 @@ class SequencerView @JvmOverloads constructor(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
-        val stepsRecycler = RecyclerView(context).apply {
+        stepsRecycler = RecyclerView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
-            // Le surlignage du pas de lecture notifie toutes les 60 ms : sans
-            // animator, pas d'animations concurrentes (crashs "Inconsistency
-            // detected" et scintillement du playhead).
+            // Playhead mis à jour à chaque frame : pas d'animations concurrentes.
             itemAnimator = null
+            setOnTouchListener { _, event ->
+                scaleDetector.onTouchEvent(event)
+                // Hors pincement, on laisse la RecyclerView gérer clics et scroll.
+                scaleDetector.isInProgress
+            }
+            doOnLayout {
+                if (!zoomInitialized && it.width > 0) {
+                    zoomInitialized = true
+                    // Par défaut : 16 étapes sur toute la largeur disponible.
+                    columnWidth = (it.width / DEFAULT_VISIBLE_STEPS)
+                        .coerceIn(minColumnWidth, maxColumnWidth)
+                    this@SequencerView.adapter.setColumnWidth(columnWidth)
+                }
+            }
         }
         adapter = SequencerAdapter(
             cellHeight, columnWidth, headerHeight,
@@ -123,7 +143,7 @@ class SequencerView @JvmOverloads constructor(
             orientation = VERTICAL
             visibility = GONE
             setBackgroundColor(Color.rgb(35, 35, 35))
-            setPadding(8, 8, 8, 8)
+            setPadding(4, 8, 4, 8)
             layoutParams = LinearLayout.LayoutParams(
                 (VELOCITY_PANEL_WIDTH_DP * density).toInt(),
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -136,7 +156,7 @@ class SequencerView @JvmOverloads constructor(
             setOnClickListener { hideVelocityPanel() }
         }
         velocityInstrumentText = TextView(context).apply {
-            textSize = 12f
+            textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 2
         }
@@ -145,31 +165,19 @@ class SequencerView @JvmOverloads constructor(
             gravity = Gravity.CENTER
         }
         velocitySlider = VerticalSliderView(context).apply {
+            setRange(MIN_VELOCITY, 1f, VELOCITY_STEP)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
             )
             onValueChange = { value -> onSliderValueChanged(value) }
         }
-        val deleteButton = Button(context).apply {
-            text = context.getString(R.string.sequencer_delete)
-            textSize = 11f
-            setOnClickListener { deleteSelectedNote() }
-        }
         velocityPanel.addView(closeButton)
         velocityPanel.addView(velocityInstrumentText)
         velocityPanel.addView(velocityValueText)
         velocityPanel.addView(velocitySlider)
-        velocityPanel.addView(deleteButton)
         mainRow.addView(velocityPanel)
 
         addView(mainRow)
-
-        clearButton.setOnClickListener {
-            pattern?.clear()
-            adapter.notifyDataSetChanged()
-            hideVelocityPanel()
-            listener?.onPatternCleared()
-        }
     }
 
     /** Attache un pattern et les noms d'instruments correspondants. */
@@ -192,7 +200,15 @@ class SequencerView @JvmOverloads constructor(
         if (step >= 0 && step < adapter.itemCount) adapter.notifyItemChanged(step)
     }
 
-    fun setPlayingStep(step: Int) = adapter.setPlayingStep(step)
+    /** Playhead synchronisé frame par frame (appelé depuis le Choreographer). */
+    fun setPlayingStep(step: Int) = adapter.updatePlayhead(stepsRecycler, step)
+
+    /** Efface toutes les notes du pattern courant (bouton ✕ de la barre du haut). */
+    fun clearPattern() {
+        pattern?.clear()
+        hideVelocityPanel()
+        adapter.notifyDataSetChanged()
+    }
 
     private fun selectCell(step: Int, instrumentIndex: Int) {
         val pattern = pattern ?: return
@@ -220,10 +236,10 @@ class SequencerView @JvmOverloads constructor(
             adapter.notifyItemChanged(step)
         }
         listener?.onPreviewRequested(instrumentIndex, velocity)
-        showVelocityPanel(step, instrumentIndex, velocity)
+        showVelocityPanel(instrumentIndex, velocity)
     }
 
-    private fun showVelocityPanel(step: Int, instrumentIndex: Int, velocity: Float) {
+    private fun showVelocityPanel(instrumentIndex: Int, velocity: Float) {
         velocityInstrumentText.text = instrumentNames.getOrElse(instrumentIndex) { "" }
         velocityValueText.text = context.getString(R.string.sequencer_velocity_format, velocity)
         velocitySlider.setValue(velocity)
@@ -244,15 +260,6 @@ class SequencerView @JvmOverloads constructor(
         velocityValueText.text = context.getString(R.string.sequencer_velocity_format, value)
         adapter.notifyItemChanged(selectedStep)
         listener?.onNoteChanged(selectedStep, selectedInstrument, value)
-    }
-
-    private fun deleteSelectedNote() {
-        val pattern = pattern ?: return
-        if (selectedStep < 0 || selectedInstrument < 0) return
-        pattern.setVelocity(selectedStep, selectedInstrument, 0f)
-        adapter.notifyItemChanged(selectedStep)
-        listener?.onNoteChanged(selectedStep, selectedInstrument, 0f)
-        hideVelocityPanel()
     }
 
     private fun rebuildNames(names: List<String>) {
@@ -281,10 +288,15 @@ class SequencerView @JvmOverloads constructor(
     }
 
     companion object {
-        private const val COLUMN_WIDTH_DP = 48
         private const val CELL_HEIGHT_DP = 36
         private const val HEADER_HEIGHT_DP = 22
         private const val NAMES_WIDTH_DP = 88
-        private const val VELOCITY_PANEL_WIDTH_DP = 84
+        private const val VELOCITY_PANEL_WIDTH_DP = 64
+        private const val DEFAULT_COLUMN_DP = 48
+        private const val MIN_COLUMN_DP = 24
+        private const val MAX_COLUMN_DP = 120
+        private const val DEFAULT_VISIBLE_STEPS = 16
+        private const val MIN_VELOCITY = 0.05f
+        private const val VELOCITY_STEP = 0.05f
     }
 }

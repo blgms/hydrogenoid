@@ -39,7 +39,7 @@ class AudioEngine(sampleRate: Int) {
             nativeSetInstrumentParams(
                 handle, instrument.id, instrument.volume,
                 instrument.panL, instrument.panR, instrument.gain,
-                instrument.isMuted, instrument.applyVelocity,
+                instrument.isMuted, false, instrument.applyVelocity,
             )
             for (layer in instrument.layers) {
                 val file = File(kitDir, layer.filename)
@@ -61,10 +61,14 @@ class AudioEngine(sampleRate: Int) {
         panR: Float,
         gain: Float,
         muted: Boolean,
+        soloed: Boolean,
         applyVelocity: Boolean,
     ) = nativeSetInstrumentParams(
-        handle, instrumentId, volume, panL, panR, gain, muted, applyVelocity
+        handle, instrumentId, volume, panL, panR, gain, muted, soloed, applyVelocity
     )
+
+    /** Bouton S/M de la piste maître : sommation stéréo vers mono. */
+    fun setMonoOutput(mono: Boolean) = nativeSetMonoOutput(handle, mono)
 
     fun trigger(instrumentId: Int, velocity: Float) =
         nativeTrigger(handle, instrumentId, velocity.coerceIn(0f, 1f))
@@ -118,8 +122,10 @@ class AudioEngine(sampleRate: Int) {
         panR: Float,
         gain: Float,
         muted: Boolean,
+        soloed: Boolean,
         applyVelocity: Boolean,
     )
+    private external fun nativeSetMonoOutput(handle: Long, mono: Boolean)
     private external fun nativeTrigger(handle: Long, instrumentId: Int, velocity: Float)
     private external fun nativeSetTempo(handle: Long, bpm: Float)
     private external fun nativeClearPattern(handle: Long)

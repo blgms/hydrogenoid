@@ -1,14 +1,13 @@
 package org.hydrogenoid.app
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -22,10 +21,12 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.slider.Slider
+import com.google.android.material.tabs.TabLayout
 import org.hydrogenoid.app.audio.AudioEngine
 import org.hydrogenoid.app.drumkit.Drumkit
 import org.hydrogenoid.app.drumkit.DrumkitInstrument
@@ -33,6 +34,7 @@ import org.hydrogenoid.app.drumkit.DrumkitParser
 import org.hydrogenoid.app.drumkit.KitArchiveExtractor
 import org.hydrogenoid.app.drumkit.PanMapping
 import org.hydrogenoid.app.music.Pattern
+import org.hydrogenoid.app.music.PatternStore
 import org.hydrogenoid.app.music.Quantizer
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mixerContainer: View
     private lateinit var chansonPlaceholder: View
     private lateinit var sequencerContainer: FrameLayout
+    private lateinit var tabLayout: TabLayout
     private lateinit var padsAdapter: PadsAdapter
     private lateinit var mixerAdapter: MixerAdapter
     private lateinit var sequencerView: SequencerView
@@ -63,9 +66,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonPatternName: Button
     private lateinit var buttonSignature: Button
     private lateinit var buttonBpm: Button
-    private var recordDefaultTint: ColorStateList? = null
 
     private var currentKit: Drumkit? = null
+    private var currentKitDirName: String? = null
     private var sequencerInstruments: List<DrumkitInstrument> = emptyList()
     private var patterns: Array<Pattern> = Array(PATTERN_COUNT) { Pattern(emptyList()) }
     private var currentPatternIndex = 0
@@ -74,13 +77,16 @@ class MainActivity : AppCompatActivity() {
     private var recordArmed = false
     private var quantizationSteps = 1
 
+    private val storeFile: File get() = File(filesDir, STORE_FILE_NAME)
     private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val transportHandler = Handler(Looper.getMainLooper())
-    private val transportPoller = object : Runnable {
-        override fun run() {
+
+    // Playhead synchronisé sur chaque frame d'affichage tant que ça joue.
+    private val choreographer = Choreographer.getInstance()
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
             sequencerView.setPlayingStep(audioEngine.currentStep())
             if (audioEngine.isSequencerPlaying()) {
-                transportHandler.postDelayed(this, TRANSPORT_POLL_MS)
+                choreographer.postFrameCallback(this)
             } else if (transportState == TransportState.PLAYING) {
                 transportState = TransportState.STOPPED
                 sequencerView.setPlayingStep(-1)
@@ -88,6 +94,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private val saveHandler = Handler(Looper.getMainLooper())
+    private val saveRunnable = Runnable { saveState() }
 
     private val importFolderLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -105,6 +114,7 @@ class MainActivity : AppCompatActivity() {
             if (instrumentIndex in pattern.instrumentIds.indices) {
                 audioEngine.setStepNote(step, pattern.instrumentIds[instrumentIndex], velocity)
             }
+            scheduleSave()
         }
 
         override fun onPreviewRequested(instrumentIndex: Int, velocity: Float) {
@@ -112,11 +122,6 @@ class MainActivity : AppCompatActivity() {
             if (instrumentIndex in pattern.instrumentIds.indices) {
                 audioEngine.trigger(pattern.instrumentIds[instrumentIndex], velocity)
             }
-        }
-
-        override fun onPatternCleared() {
-            onStopClicked()
-            uploadPattern()
         }
     }
 
@@ -131,6 +136,7 @@ class MainActivity : AppCompatActivity() {
         mixerContainer = findViewById(R.id.mixerContainer)
         chansonPlaceholder = findViewById(R.id.chansonPlaceholder)
         sequencerContainer = findViewById(R.id.sequencerContainer)
+        tabLayout = findViewById(R.id.tabLayout)
         buttonPlay = findViewById(R.id.buttonPlay)
         buttonPause = findViewById(R.id.buttonPause)
         buttonStop = findViewById(R.id.buttonStop)
@@ -138,7 +144,6 @@ class MainActivity : AppCompatActivity() {
         buttonPatternName = findViewById(R.id.buttonPatternName)
         buttonSignature = findViewById(R.id.buttonSignature)
         buttonBpm = findViewById(R.id.buttonBpm)
-        recordDefaultTint = buttonRecord.backgroundTintList
 
         audioEngine = AudioEngine(detectSampleRate())
         if (!audioEngine.start()) {
@@ -150,14 +155,26 @@ class MainActivity : AppCompatActivity() {
         padsRecycler.layoutManager = GridLayoutManager(this, PAD_COLUMNS)
         padsRecycler.adapter = padsAdapter
 
-        mixerAdapter = MixerAdapter { instrument, volume, pan, muted ->
-            val (panL, panR) = PanMapping.toGains(pan)
-            audioEngine.setInstrumentParams(
-                instrument.id, volume, panL, panR, instrument.gain, muted,
-                instrument.applyVelocity,
-            )
-        }
-        mixerRecycler.layoutManager = LinearLayoutManager(this)
+        mixerAdapter = MixerAdapter(object : MixerAdapter.Listener {
+            override fun onMasterVolume(volume: Float) {
+                audioEngine.setMasterVolume(volume)
+            }
+
+            override fun onMonoChanged(mono: Boolean) {
+                audioEngine.setMonoOutput(mono)
+            }
+
+            override fun onInstrumentChanged(instrumentIndex: Int) {
+                val instrument = currentKit?.instruments?.getOrNull(instrumentIndex) ?: return
+                val state = mixerAdapter.stateOf(instrumentIndex)
+                val (panL, panR) = PanMapping.toGains(state.pan)
+                audioEngine.setInstrumentParams(
+                    instrument.id, state.volume, panL, panR, instrument.gain,
+                    state.muted, state.soloed, instrument.applyVelocity,
+                )
+            }
+        })
+        mixerRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         mixerRecycler.adapter = mixerAdapter
 
         sequencerView = SequencerView(this).also { view ->
@@ -165,11 +182,62 @@ class MainActivity : AppCompatActivity() {
             view.listener = sequencerListener
         }
 
-        findViewById<Button>(R.id.tabPattern).setOnClickListener { showTab(TAB_PATTERN) }
-        findViewById<Button>(R.id.tabChanson).setOnClickListener { showTab(TAB_SONG) }
-        findViewById<Button>(R.id.tabMixeur).setOnClickListener { showTab(TAB_MIXER) }
-        findViewById<Button>(R.id.tabPads).setOnClickListener { showTab(TAB_PADS) }
+        setupTabs()
+        setupTransportButtons()
 
+        findViewById<Button>(R.id.buttonImportKit).setOnClickListener {
+            importFolderLauncher.launch(null)
+        }
+        findViewById<Button>(R.id.buttonImportFile).setOnClickListener {
+            importArchiveLauncher.launch(arrayOf("*/*"))
+        }
+
+        updateTransportButtons()
+        updateRecordButton()
+        updatePatternBar()
+        restoreOrLoadDemo()
+    }
+
+    override fun onPause() {
+        saveState()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        stopTransportPolling()
+        saveHandler.removeCallbacks(saveRunnable)
+        saveState()
+        audioEngine.stopSequencer()
+        audioEngine.stop()
+        audioEngine.release()
+        ioExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    // --- Onglets (Pads, Pattern, Chanson, Mixeur) ---
+
+    private fun setupTabs() {
+        listOf(R.string.tab_pads, R.string.tab_pattern, R.string.tab_chanson, R.string.tab_mixer)
+            .forEach { label -> tabLayout.addTab(tabLayout.newTab().setText(label)) }
+        tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) = showTab(tab.position)
+            override fun onTabUnselected(tab: TabLayout.Tab?) {}
+            override fun onTabReselected(tab: TabLayout.Tab?) {}
+        })
+        showTab(TAB_PATTERN)
+        tabLayout.getTabAt(TAB_PATTERN)?.select()
+    }
+
+    private fun showTab(tab: Int) {
+        padsContainer.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
+        sequencerContainer.visibility = if (tab == TAB_PATTERN) View.VISIBLE else View.GONE
+        chansonPlaceholder.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
+        mixerContainer.visibility = if (tab == TAB_MIXER) View.VISIBLE else View.GONE
+    }
+
+    // --- Transport ---
+
+    private fun setupTransportButtons() {
         buttonPlay.setOnClickListener { onPlayClicked() }
         buttonPause.setOnClickListener { onPauseClicked() }
         buttonStop.setOnClickListener { onStopClicked() }
@@ -184,46 +252,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.buttonPatternNext).setOnClickListener {
             selectPattern((currentPatternIndex + 1) % PATTERN_COUNT)
         }
+        findViewById<Button>(R.id.buttonClearPattern).setOnClickListener { confirmClearPattern() }
         buttonPatternName.setOnClickListener { showPatternListDialog() }
         buttonSignature.setOnClickListener { showSignatureDialog() }
         buttonBpm.setOnClickListener { showBpmDialog() }
-
-        findViewById<Button>(R.id.buttonImportKit).setOnClickListener {
-            importFolderLauncher.launch(null)
-        }
-        findViewById<Button>(R.id.buttonImportFile).setOnClickListener {
-            importArchiveLauncher.launch(arrayOf("*/*"))
-        }
-        findViewById<Slider>(R.id.masterVolumeSlider).addOnChangeListener { _, value, _ ->
-            audioEngine.setMasterVolume(value)
-        }
-
-        showTab(TAB_PATTERN)
-        updateTransportButtons()
-        updateRecordButton()
-        updatePatternBar()
-        loadDemoKit()
     }
-
-    override fun onDestroy() {
-        stopTransportPolling()
-        audioEngine.stopSequencer()
-        audioEngine.stop()
-        audioEngine.release()
-        ioExecutor.shutdown()
-        super.onDestroy()
-    }
-
-    // --- Onglets ---
-
-    private fun showTab(tab: Int) {
-        sequencerContainer.visibility = if (tab == TAB_PATTERN) View.VISIBLE else View.GONE
-        chansonPlaceholder.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
-        mixerContainer.visibility = if (tab == TAB_MIXER) View.VISIBLE else View.GONE
-        padsContainer.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
-    }
-
-    // --- Transport ---
 
     private fun onPlayClicked() {
         when (transportState) {
@@ -275,20 +308,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateRecordButton() {
-        buttonRecord.backgroundTintList = if (recordArmed) {
-            ColorStateList.valueOf(Color.rgb(198, 40, 40))
-        } else {
-            recordDefaultTint
-        }
+        buttonRecord.background = AppCompatResources.getDrawable(
+            this,
+            if (recordArmed) R.drawable.bg_button_record else R.drawable.bg_button_rounded,
+        )
     }
 
     private fun startTransportPolling() {
-        transportHandler.removeCallbacks(transportPoller)
-        transportHandler.post(transportPoller)
+        choreographer.removeFrameCallback(frameCallback)
+        choreographer.postFrameCallback(frameCallback)
     }
 
     private fun stopTransportPolling() {
-        transportHandler.removeCallbacks(transportPoller)
+        choreographer.removeFrameCallback(frameCallback)
+    }
+
+    private fun confirmClearPattern() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.clear_pattern_title)
+            .setMessage(R.string.clear_pattern_message)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                onStopClicked()
+                sequencerView.clearPattern()
+                uploadPattern()
+                scheduleSave()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // --- Patterns ---
@@ -299,6 +345,7 @@ class MainActivity : AppCompatActivity() {
         currentPatternIndex = index
         bindCurrentPattern()
         updatePatternBar()
+        scheduleSave()
     }
 
     private fun bindCurrentPattern() {
@@ -373,6 +420,7 @@ class MainActivity : AppCompatActivity() {
                 sequencerView.refresh()
                 uploadPattern()
                 updatePatternBar()
+                scheduleSave()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .create()
@@ -405,6 +453,7 @@ class MainActivity : AppCompatActivity() {
                     audioEngine.setTempo(value)
                     valueText.text = getString(R.string.sequencer_tempo_format, currentBpm)
                     buttonBpm.text = getString(R.string.sequencer_tempo_format, currentBpm)
+                    scheduleSave()
                 }
             }
         }
@@ -466,6 +515,34 @@ class MainActivity : AppCompatActivity() {
         pattern.setVelocity(step, index, velocity)
         audioEngine.setStepNote(step, instrument.id, velocity)
         sequencerView.refreshStep(step)
+        scheduleSave()
+    }
+
+    // --- Persistance ---
+
+    private fun scheduleSave() {
+        saveHandler.removeCallbacks(saveRunnable)
+        saveHandler.postDelayed(saveRunnable, SAVE_DEBOUNCE_MS)
+    }
+
+    private fun saveState() {
+        PatternStore.save(storeFile, patterns, currentPatternIndex, currentBpm, currentKitDirName)
+    }
+
+    private fun restoreOrLoadDemo() {
+        val saved = PatternStore.read(storeFile)
+        val savedKitDir = saved?.kitDirName
+            ?.let { File(filesDir, "$DRUMKITS_DIR/$it") }
+            ?.takeIf { File(it, DRUMKIT_XML).isFile }
+        if (savedKitDir != null) loadKit(savedKitDir) else loadDemoKit()
+        if (saved != null) {
+            PatternStore.apply(saved, patterns)
+            currentPatternIndex = saved.currentIndex.coerceIn(0, PATTERN_COUNT - 1)
+            currentBpm = saved.bpm.coerceIn(MIN_BPM, MAX_BPM)
+            audioEngine.setTempo(currentBpm.toFloat())
+            bindCurrentPattern()
+            updatePatternBar()
+        }
     }
 
     // --- Chargement de kits ---
@@ -501,6 +578,7 @@ class MainActivity : AppCompatActivity() {
             onStopClicked()
             val errors = audioEngine.loadDrumkit(kit, kitDir)
             currentKit = kit
+            currentKitDirName = kitDir.name
             kitNameText.text = kit.name
             padsAdapter.instruments = kit.instruments
             mixerAdapter.instruments = kit.instruments
@@ -518,13 +596,14 @@ class MainActivity : AppCompatActivity() {
             updateTransportButtons()
 
             if (resumePlayback) {
-                // bindCurrentPattern a déjà uploadé le pattern remappé :
+                // bindCurrentPattern a déjà uploadé le pattern conservé :
                 // on relance la lecture depuis le début avec le nouveau kit.
                 audioEngine.startSequencer()
                 transportState = TransportState.PLAYING
                 startTransportPolling()
                 updateTransportButtons()
             }
+            scheduleSave()
 
             if (errors.isNotEmpty()) {
                 Toast.makeText(
@@ -687,14 +766,15 @@ class MainActivity : AppCompatActivity() {
         private const val DEMO_KIT_NAME = "demo"
         private const val DRUMKIT_XML = "drumkit.xml"
         private const val MAX_KIT_DEPTH = 3
-        private const val TRANSPORT_POLL_MS = 60L
         private const val PATTERN_COUNT = 8
         private const val DEFAULT_BPM = 120
         private const val MIN_BPM = 40
         private const val MAX_BPM = 240
-        private const val TAB_PATTERN = 0
-        private const val TAB_SONG = 1
-        private const val TAB_MIXER = 2
-        private const val TAB_PADS = 3
+        private const val TAB_PADS = 0
+        private const val TAB_PATTERN = 1
+        private const val TAB_SONG = 2
+        private const val TAB_MIXER = 3
+        private const val STORE_FILE_NAME = "patterns.txt"
+        private const val SAVE_DEBOUNCE_MS = 500L
     }
 }

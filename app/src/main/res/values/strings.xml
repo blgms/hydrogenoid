@@ -7,7 +7,6 @@
     <string name="tab_chanson">Chanson</string>
     <string name="tab_mixer">Mixeur</string>
     <string name="tab_pads">Pads</string>
-    <string name="master_volume">Volume général</string>
     <string name="mute">Muet</string>
     <string name="volume">Volume</string>
     <string name="pan">Panoramique</string>
@@ -25,6 +24,10 @@
     <string name="transport_record">●</string>
     <string name="transport_previous">◀</string>
     <string name="transport_next">▶</string>
+    <string name="transport_clear">✕</string>
+    <string name="cd_clear_pattern">Effacer le pattern</string>
+    <string name="clear_pattern_title">Effacer le pattern ?</string>
+    <string name="clear_pattern_message">Toutes les notes du pattern courant seront supprimées.</string>
     <string name="cd_play">Lecture</string>
     <string name="cd_pause">Pause</string>
     <string name="cd_stop">Stop</string>
@@ -52,13 +55,17 @@
     <string name="quantization_bar">Mesure</string>
 
     <!-- Séquenceur -->
-    <string name="sequencer_play">Lecture</string>
-    <string name="sequencer_stop">Stop</string>
     <string name="sequencer_clear">Effacer</string>
-    <string name="sequencer_hint">Clic : sélection + vélocité · 2e clic : suppression</string>
     <string name="sequencer_instrument_header">Instr.</string>
     <string name="sequencer_velocity_title">Vélocité de la note</string>
     <string name="sequencer_velocity_format">%1$.2f</string>
-    <string name="sequencer_delete">Supprimer</string>
     <string name="chanson_placeholder">Mode chanson — arrive au lot 3</string>
+
+    <!-- Mixeur console -->
+    <string name="mixer_solo">S</string>
+    <string name="mixer_mute">M</string>
+    <string name="mixer_mono">S/M</string>
+    <string name="fx_comp">COMP</string>
+    <string name="fx_sat">SAT</string>
+    <string name="fx_rev">REV</string>
 </resources>

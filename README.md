@@ -76,7 +76,25 @@ Lots à venir :
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Armer l'enregistrement à l'arrêt démarre la lecture.
 
-## Interface (depuis la 0.4.0)
+## Interface (depuis la 0.5.0)
+
+- **Orientation libre** : une barre unique en paysage, deux barres en portrait
+  (transport, puis pattern/signature/tempo). Boutons de transport personnalisés
+  à coins arrondis, enregistrement sur fond rouge.
+- **Effacer** : croix ✕ à côté du sélecteur de pattern (avec confirmation).
+- **Playhead synchronisé** image par image (Choreographer), sans rebind.
+- **Pinch-to-zoom horizontal** sur la grille (16 étapes visibles par défaut).
+- **Panneau vélocité** allégé (pas de bouton Supprimer, largeur réduite) ;
+  suppression par second clic sur la cellule.
+- **Onglets du bas façon tabs** : Pads / Pattern / Chanson / Mixeur.
+- **Pads carrés**.
+- **Mixeur console** : strips verticaux délimités (nom vertical, volume,
+  potentiomètre de pan, placeholders COMP/SAT/REV, solo S / mute M) ; premier
+  strip = piste maître avec bouton **S/M** (stéréo → mono, natif) ; solo natif.
+- **Persistance locale** (`patterns.txt`, format dédié sans lien avec le lot 4) :
+  patterns, tempo, pattern courant et dernier kit restaurés au lancement.
+
+## Interface (0.4.x, historique)
 
 - **Orientation verrouillée en paysage** (`sensorLandscape`), pensée pour des
   écrans de 6" : barre de transport **sur une seule ligne** (lecture / pause /

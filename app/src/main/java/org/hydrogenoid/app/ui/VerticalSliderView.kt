@@ -9,9 +9,8 @@ import android.view.MotionEvent
 import android.view.View
 
 /**
- * Slider vertical minimal pour le réglage de vélocité. Le slider Material
- * n'existe qu'horizontalement ; cette vue dessine une piste et un curseur,
- * et aligne les valeurs sur une grille (step).
+ * Slider vertical minimal (le slider Material n'existe qu'horizontalement).
+ * Plage configurable via [setRange] ; valeurs alignées sur la grille [step].
  */
 class VerticalSliderView @JvmOverloads constructor(
     context: Context,
@@ -22,6 +21,10 @@ class VerticalSliderView @JvmOverloads constructor(
         private set
 
     var onValueChange: ((Float) -> Unit)? = null
+
+    private var minValue = 0f
+    private var maxValue = 1f
+    private var step = 0.05f
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(90, 90, 90)
@@ -38,8 +41,15 @@ class VerticalSliderView @JvmOverloads constructor(
         isClickable = true
     }
 
+    fun setRange(min: Float, max: Float, stepSize: Float) {
+        minValue = min
+        maxValue = max
+        step = stepSize
+        setValue(value)
+    }
+
     fun setValue(newValue: Float, notify: Boolean = false) {
-        val snapped = ValueSnap.snap(newValue, MIN_VALUE, MAX_VALUE, STEP)
+        val snapped = ValueSnap.snap(newValue, minValue, maxValue, step)
         if (snapped != value) {
             value = snapped
             invalidate()
@@ -71,16 +81,14 @@ class VerticalSliderView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    override fun performClick(): Boolean {
-        return super.performClick()
-    }
+    override fun performClick(): Boolean = super.performClick()
 
     private fun updateFromY(y: Float) {
         val trackTop = paddingTop + thumbRadius
         val trackBottom = height - paddingBottom - thumbRadius
         if (trackBottom <= trackTop) return
         val fraction = (1f - (y - trackTop) / (trackBottom - trackTop)).coerceIn(0f, 1f)
-        setValue(MIN_VALUE + fraction * (MAX_VALUE - MIN_VALUE), notify = true)
+        setValue(minValue + fraction * (maxValue - minValue), notify = true)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -90,14 +98,8 @@ class VerticalSliderView @JvmOverloads constructor(
         val trackBottom = height - paddingBottom - thumbRadius
         canvas.drawLine(centerX, trackTop, centerX, trackBottom, trackPaint)
 
-        val fraction = (value - MIN_VALUE) / (MAX_VALUE - MIN_VALUE)
+        val fraction = if (maxValue > minValue) (value - minValue) / (maxValue - minValue) else 0f
         val thumbY = trackBottom - fraction * (trackBottom - trackTop)
         canvas.drawCircle(centerX, thumbY, thumbRadius, thumbPaint)
-    }
-
-    companion object {
-        private const val MIN_VALUE = 0.05f
-        private const val MAX_VALUE = 1f
-        private const val STEP = 0.05f
     }
 }

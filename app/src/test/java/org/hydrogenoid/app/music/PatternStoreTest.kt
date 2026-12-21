@@ -1,0 +1,52 @@
+package org.hydrogenoid.app.music
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class PatternStoreTest {
+
+    @Test
+    fun `roundtrip sauvegarde puis lecture`() {
+        val file = Files.createTempFile("patterns", ".txt").toFile()
+        val patterns = Array(2) { Pattern(listOf(0, 1, 2)) }
+        patterns[0].setTimeSignature(3, 4, 2)
+        patterns[0].setVelocity(0, 0, 0.9f)
+        patterns[0].setVelocity(23, 2, 1f)
+        patterns[1].setVelocity(5, 1, 0.7f)
+
+        PatternStore.save(file, patterns, currentIndex = 1, bpm = 140, kitDirName = "demo")
+
+        val fresh = Array(2) { Pattern(listOf(0, 1, 2)) }
+        val saved = PatternStore.read(file)!!
+        PatternStore.apply(saved, fresh)
+
+        assertEquals(1, saved.currentIndex)
+        assertEquals(140, saved.bpm)
+        assertEquals("demo", saved.kitDirName)
+        assertEquals(3, fresh[0].numerator)
+        assertEquals(2, fresh[0].bars)
+        assertEquals(0.9f, fresh[0].getVelocity(0, 0), 0.0001f)
+        assertEquals(1f, fresh[0].getVelocity(23, 2), 0.0001f)
+        assertEquals(0.7f, fresh[1].getVelocity(5, 1), 0.0001f)
+        assertEquals(4, fresh[1].numerator)
+    }
+
+    @Test
+    fun `fichier absent retourne null`() {
+        assertNull(PatternStore.read(File("/nonexistent/patterns.txt")))
+    }
+
+    @Test
+    fun `fichier corrompu ne fait pas planter`() {
+        val file = Files.createTempFile("patterns", ".txt").toFile()
+        file.writeText("v1\nbpm=abc\npattern=xx;yy\nnote=1;2\ngarbage line\nnote=0;3;1;0.5\n")
+        val patterns = Array(1) { Pattern(listOf(0, 1)) }
+        val saved = PatternStore.read(file)!!
+        PatternStore.apply(saved, patterns)
+        assertEquals(120, saved.bpm) // valeur par défaut
+        assertEquals(0.5f, patterns[0].getVelocity(3, 1), 0.0001f) // ligne valide lue
+    }
+}

@@ -12,15 +12,19 @@ import org.hydrogenoid.app.music.Pattern
 
 /**
  * Adaptateur de la grille du séquenceur : un item par étape (colonne),
- * contenant une cellule par instrument. Défilement horizontal pour les
- * étapes, vertical pris en charge par le ScrollView parent.
+ * contenant une cellule par instrument. Largeur de colonne dynamique
+ * (pinch-to-zoom) ; le playhead est mis à jour sans rebind via
+ * [updatePlayhead] pour rester synchronisé avec l'audio.
  */
 class SequencerAdapter(
     private val cellHeight: Int,
-    private val columnWidth: Int,
+    columnWidth: Int,
     private val headerHeight: Int,
     private val onCellClick: (step: Int, instrumentIndex: Int) -> Unit,
 ) : RecyclerView.Adapter<SequencerAdapter.ColumnViewHolder>() {
+
+    var columnWidth: Int = columnWidth
+        private set
 
     var pattern: Pattern? = null
         set(value) {
@@ -36,6 +40,12 @@ class SequencerAdapter(
     private var selectedInstrument: Int = -1
 
     override fun getItemCount(): Int = pattern?.totalSteps ?: 0
+
+    fun setColumnWidth(width: Int) {
+        if (width == columnWidth) return
+        columnWidth = width
+        notifyDataSetChanged()
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ColumnViewHolder {
         val column = LinearLayout(parent.context).apply {
@@ -57,17 +67,11 @@ class SequencerAdapter(
 
     override fun onBindViewHolder(holder: ColumnViewHolder, position: Int) {
         val pattern = pattern ?: return
+        holder.itemView.layoutParams.width = columnWidth
+        holder.header.layoutParams.width = columnWidth
+        bindHeader(holder, position)
+
         val barStart = position % pattern.stepsPerBar == 0
-
-        holder.header.text = (position + 1).toString()
-        if (position == playingStep) {
-            holder.header.setBackgroundColor(COLOR_ACCENT)
-            holder.header.setTextColor(Color.BLACK)
-        } else {
-            holder.header.setBackgroundColor(Color.TRANSPARENT)
-            holder.header.setTextColor(if (barStart) COLOR_ACCENT else COLOR_TEXT)
-        }
-
         holder.cells.removeAllViews()
         for (index in pattern.instrumentIds.indices) {
             val velocity = pattern.getVelocity(position, index)
@@ -83,6 +87,39 @@ class SequencerAdapter(
         }
     }
 
+    /** Couleurs de l'en-tête de colonne, sans déclencher de rebind. */
+    fun bindHeader(holder: ColumnViewHolder, position: Int) {
+        val pattern = pattern ?: return
+        val barStart = position % pattern.stepsPerBar == 0
+        holder.header.text = (position + 1).toString()
+        holder.header.layoutParams.width = columnWidth
+        if (position == playingStep) {
+            holder.header.setBackgroundColor(COLOR_ACCENT)
+            holder.header.setTextColor(Color.BLACK)
+        } else {
+            holder.header.setBackgroundColor(Color.TRANSPARENT)
+            holder.header.setTextColor(if (barStart) COLOR_ACCENT else COLOR_TEXT)
+        }
+    }
+
+    /**
+     * Met à jour le playhead en retouchant uniquement les en-têtes visibles :
+     * pas de notifyItemChanged, donc pas de passe de layout — synchronisé avec
+     * la frame audio lue par la vue.
+     */
+    fun updatePlayhead(recyclerView: RecyclerView, newStep: Int) {
+        if (newStep == playingStep) return
+        val previous = playingStep
+        playingStep = newStep
+        for (position in intArrayOf(previous, newStep)) {
+            if (position >= 0 && position < itemCount) {
+                val holder = recyclerView.findViewHolderForAdapterPosition(position)
+                    as? ColumnViewHolder
+                if (holder != null) bindHeader(holder, position)
+            }
+        }
+    }
+
     fun setSelection(step: Int, instrumentIndex: Int) {
         val previousStep = selectedStep
         selectedStep = step
@@ -90,14 +127,6 @@ class SequencerAdapter(
         if (previousStep >= 0 && previousStep < itemCount && previousStep != step) {
             notifyItemChanged(previousStep)
         }
-        if (step >= 0 && step < itemCount) notifyItemChanged(step)
-    }
-
-    fun setPlayingStep(step: Int) {
-        if (step == playingStep) return
-        val previous = playingStep
-        playingStep = step
-        if (previous >= 0 && previous < itemCount) notifyItemChanged(previous)
         if (step >= 0 && step < itemCount) notifyItemChanged(step)
     }
 
