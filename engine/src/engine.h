@@ -94,6 +94,8 @@ public:
     // current cycle while playing (like Hydrogen), immediately otherwise.
     void setPatternSelection(const std::vector<int>& patterns, bool immediate);
     void setMetronome(bool enabled, float volume);
+    // Interpolation of transposed or resampled notes (applies to the notes started next).
+    void setInterpolation(Interpolation mode);
     void setGroove(float swing, float humanizeTime, float humanizeVelocity);
 
     // ---- Mixer --------------------------------------------------------------
@@ -131,7 +133,7 @@ public:
 private:
     enum class CommandType : uint8_t {
         Play, Stop, Locate, SetMode, SetBpm, SetLoop, SetSelection, SetMetronome, SetGroove,
-        SetMix, SetCompressor, SetReverb, SetParams, SetMaster, Trigger, SetMidiConfig,
+        SetMix, SetCompressor, SetReverb, SetParams, SetMaster, Trigger, SetMidiConfig, SetInterpolation,
     };
     struct Command {
         CommandType type = CommandType::Play;
@@ -230,10 +232,12 @@ private:
         PlaybackMode mode = PlaybackMode::Pattern;
         std::vector<int> selection;
         float metronomeVolume = 0.5f;
+        Interpolation interpolation = Interpolation::Linear;
     } shadow_;
 
     // ---- Audio thread state ----
     InstrumentParams params_[kMaxInstruments];
+    Interpolation interpolation_ = Interpolation::Linear;
     MixParams mix_[kMaxInstruments];
     CompressorParams compParams_[kMaxInstruments];
     ReverbParams revParams_[kMaxInstruments];

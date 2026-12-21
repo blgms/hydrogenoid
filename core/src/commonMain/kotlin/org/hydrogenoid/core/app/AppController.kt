@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.AudioInfo
+import org.hydrogenoid.core.engine.Interpolation
 import org.hydrogenoid.core.engine.EngineStats
 import org.hydrogenoid.core.engine.ExportFormat
 import org.hydrogenoid.core.engine.MeterFrame
@@ -112,6 +113,8 @@ data class AppState(
     val audioDevice: String = "",
     /** PC : périphériques de sortie disponibles. */
     val outputDevices: List<String> = emptyList(),
+    /** Interpolation des notes transposées ou rééchantillonnées (linéaire : comme Hydrogen). */
+    val interpolation: Interpolation = Interpolation.LINEAR,
 ) {
     val pattern: Pattern? get() = song.patterns.getOrNull(selectedPattern)
     val instrument: Instrument? get() = song.instruments.getOrNull(selectedInstrument)
@@ -196,6 +199,7 @@ class AppController(
         clock = nowMs
         val settings = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
         applySettings(settings)
+        engine.setInterpolation(_state.value.interpolation)
         // Réglages de la sortie appliqués avant son ouverture.
         _state.value.audioBufferFrames.takeIf { it > 0 }?.let { engine.setBufferFrames(it) }
         _state.value.audioDevice.takeIf { it.isNotEmpty() }?.let { engine.setOutputDevice(it) }
@@ -1211,6 +1215,13 @@ class AppController(
         saveSettings()
     }
 
+    fun setInterpolation(mode: Interpolation) {
+        engine.setInterpolation(mode)
+        _state.update { it.copy(interpolation = mode) }
+        Log.i("audio", "Interpolation : ${mode.label}")
+        saveSettings()
+    }
+
     fun refreshOutputDevices() {
         val list = runCatching { engine.outputDevices() }.getOrDefault(emptyList())
         _state.update { it.copy(outputDevices = list) }
@@ -1711,6 +1722,7 @@ class AppController(
                 keepScreenOn = s["play.keepScreenOn"] != "false",
                 audioBufferFrames = s["audio.bufferFrames"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                 audioDevice = s["audio.device"].orEmpty(),
+                interpolation = Interpolation.entries.firstOrNull { it.name == s["audio.interpolation"] } ?: Interpolation.LINEAR,
             )
         }
         engine.setMidiSettings(midi)
@@ -1745,6 +1757,7 @@ class AppController(
         values["play.keepScreenOn"] = st.keepScreenOn.toString()
         values["audio.bufferFrames"] = st.audioBufferFrames.toString()
         values["audio.device"] = st.audioDevice
+        values["audio.interpolation"] = st.interpolation.name
         values.putAll(extra)
         // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
         scope.launch(settingsIo) { runCatching { storage.saveSettings(values) } }

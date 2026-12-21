@@ -264,6 +264,17 @@ void Engine::setMetronome(bool enabled, float volume) {
     push(c);
 }
 
+void Engine::setInterpolation(Interpolation mode) {
+    {
+        std::lock_guard<std::mutex> lock(shadowMutex_);
+        shadow_.interpolation = mode;
+    }
+    Command c;
+    c.type = CommandType::SetInterpolation;
+    c.i[0] = static_cast<int>(mode);
+    push(c);
+}
+
 void Engine::setGroove(float swing, float humanizeTime, float humanizeVelocity) {
     {
         std::lock_guard<std::mutex> lock(shadowMutex_);
@@ -653,6 +664,9 @@ void Engine::applyCommand(const Command& c) {
     case CommandType::SetMetronome:
         metronomeOn_ = c.i[0] != 0;
         metronomeVolume_ = c.f[0];
+        break;
+    case CommandType::SetInterpolation:
+        interpolation_ = static_cast<Interpolation>(std::min(4, std::max(0, c.i[0])));
         break;
     case CommandType::SetGroove:
         swing_ = c.f[0];
@@ -1177,8 +1191,12 @@ void Engine::startNote(const PendingNote& n, int offset) {
         v->age = ++voiceCounter_;
         v->sample = layer.sample.get();
         v->position = 0.0;
-        v->step = pitchToFactor(pitch + layer.pitch) * static_cast<double>(layer.sample->sampleRate) / sampleRate_;
-        if (std::fabs(v->step - 1.0) < 1e-9) v->step = 1.0;
+        // Hydrogen resamples when the pitch is not 0 or the rates differ (bResample).
+        const float totalPitch = pitch + layer.pitch;
+        v->step = (totalPitch != 0.0f || layer.sample->sampleRate != sampleRate_)
+                      ? hydrogenStep(totalPitch, layer.sample->sampleRate, sampleRate_)
+                      : 1.0;
+        v->interpolation = interpolation_;
         v->baseGain = (ip.applyVelocity ? n.velocity : 1.0f) * layer.gain * ip.gain * comp.gain;
         v->notePan = n.pan;
         v->startOffset = offset;
@@ -1455,6 +1473,7 @@ int Engine::renderToFile(const RenderOptions& o) {
     offline->setPatternSelection(sh.selection, true);
     offline->setMaster(sh.masterVolume, sh.limiter);
     offline->setMetronome(o.includeMetronome, sh.metronomeVolume);
+    offline->setInterpolation(sh.interpolation);
     // The song (applied first) carries its own tempo and groove; the live
     // values set by the user take precedence.
     offline->setBpm(sh.bpm);

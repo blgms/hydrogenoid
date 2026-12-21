@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.AppState
 import org.hydrogenoid.core.engine.AudioInfo
+import org.hydrogenoid.core.engine.Interpolation
 import kotlin.math.roundToInt
 
 /** Réglages de l'appli qui ne dépendent pas de la chanson (enregistrement, audio…). */
@@ -97,6 +98,15 @@ private fun AudioOutputSection(controller: AppController, state: AppState) {
             minWidth = 120.dp,
         )
     }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Interpolation", Modifier.weight(1f))
+        Dropdown(
+            state.interpolation, Interpolation.entries.toList(), { it.label },
+            controller::setInterpolation,
+            Modifier.widthIn(max = 260.dp),
+            minWidth = 120.dp,
+        )
+    }
     if (!mobile) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Périphérique", Modifier.weight(1f))
@@ -113,6 +123,12 @@ private fun AudioOutputSection(controller: AppController, state: AppState) {
         "Petit tampon : pads et DR-101 plus réactifs. Si le son craque (les décrochages augmentent), " +
             "choisissez un tampon plus grand. " +
             if (mobile) "Le réglage s'applique tout de suite." else "La sortie est rouverte (court silence).",
+        fontSize = 12.sp, color = H2Colors.textDim,
+    )
+    Text(
+        "Interpolation : calcul des notes transposées, et des échantillons à 44,1 kHz joués à 48 kHz " +
+            "(cas courant sur téléphone). « Linéaire » donne le même son qu'Hydrogen, dont c'est le réglage " +
+            "par défaut ; « Hermite » garde mieux les aigus.",
         fontSize = 12.sp, color = H2Colors.textDim,
     )
 }

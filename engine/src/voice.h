@@ -122,6 +122,7 @@ struct Voice {
     const Sample* sample = nullptr;
     double position = 0.0;           // in sample frames
     double step = 1.0;               // sample frames per output frame
+    Interpolation interpolation = Interpolation::Linear;
     float gainL = 0.0f, gainR = 0.0f;  // recomputed each block from baseGain, pans
     float baseGain = 1.0f;             // velocity * layer * instrument * component gains
     float notePan = 0.0f;
@@ -175,9 +176,9 @@ private:
                     l = toFloat(dl[p]);
                     r = toFloat(dr[p]);
                 } else {
-                    const float f = static_cast<float>(position - p);
-                    l = hermite(dl, p, n, f);
-                    r = (dr == dl) ? l : hermite(dr, p, n, f);
+                    const double mu = position - p;
+                    l = interpolate(dl, p, n, mu);
+                    r = (dr == dl) ? l : interpolate(dr, p, n, mu);
                 }
             } else if (!(filterActive && filterRinging())) {
                 active = false;
@@ -217,18 +218,46 @@ private:
                std::fabs(bpR) > limit;
     }
 
-    // 4-point Hermite interpolation with zero padding outside the sample.
+    // Hydrogen's interpolations (Interpolation.h), with its zero padding at the edges of the
+    // sample and its mix of float and double: identical results, not only close ones.
     template <typename T>
-    static inline float hermite(const T* d, int p, int n, float f) {
-        const float xm1 = p >= 1 ? toFloat(d[p - 1]) : 0.0f;
-        const float x0 = toFloat(d[p]);
-        const float x1 = p + 1 < n ? toFloat(d[p + 1]) : 0.0f;
-        const float x2 = p + 2 < n ? toFloat(d[p + 2]) : 0.0f;
-        const float c0 = x0;
-        const float c1 = 0.5f * (x1 - xm1);
-        const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
-        const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
-        return ((c3 * f + c2) * f + c1) * f + c0;
+    inline float interpolate(const T* d, int p, int n, double mu) const {
+        const float y0 = p >= 1 ? toFloat(d[p - 1]) : 0.0f;
+        const float y1 = toFloat(d[p]);
+        const float y2 = p + 1 < n ? toFloat(d[p + 1]) : 0.0f;
+        const float y3 = p + 2 < n ? toFloat(d[p + 2]) : 0.0f;
+        switch (interpolation) {
+        case Interpolation::Cosine: {
+            const double mu2 = (1 - std::cos(mu * 3.14159)) / 2;
+            return static_cast<float>(y1 * (1 - mu2) + y2 * mu2);
+        }
+        case Interpolation::Third: {
+            const float c0 = y1;
+            const float c1 = 0.5f * (y2 - y0);
+            const float c3 = 1.5f * (y1 - y2) + 0.5f * (y3 - y0);
+            const float c2 = y0 - y1 + c1 - c3;
+            return static_cast<float>(((c3 * mu + c2) * mu + c1) * mu + c0);
+        }
+        case Interpolation::Cubic: {
+            const double mu2 = mu * mu;
+            const double a0 = y3 - y2 - y0 + y1;
+            const double a1 = y0 - y1 - a0;
+            const double a2 = y2 - y0;
+            const double a3 = y1;
+            return static_cast<float>(a0 * mu * mu2 + a1 * mu2 + a2 * mu + a3);
+        }
+        case Interpolation::Hermite: {
+            const double mu2 = mu * mu;
+            const double a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3;
+            const double a1 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
+            const double a2 = -0.5 * y0 + 0.5 * y2;
+            const double a3 = y1;
+            return static_cast<float>(a0 * mu * mu2 + a1 * mu2 + a2 * mu + a3);
+        }
+        case Interpolation::Linear:
+        default:
+            return static_cast<float>(y1 * (1 - mu) + y2 * mu);
+        }
     }
 };
 

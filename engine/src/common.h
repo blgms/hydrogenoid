@@ -42,6 +42,24 @@ inline T clampv(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
 // Hydrogen: pitch in semitones -> playback rate factor.
 inline double pitchToFactor(double semitones) { return std::pow(2.0, semitones / 12.0); }
 
+// Interpolation of transposed or resampled notes: Hydrogen's five modes (Sampler.cpp,
+// Interpolation.h), same formulas; Linear is Hydrogen's default.
+enum class Interpolation : int {
+    Linear = 0,
+    Cosine = 1,
+    Third = 2,
+    Cubic = 3,
+    Hermite = 4,
+};
+
+// Hydrogen's step: pitch factor computed in double then stored in a float, times the
+// sample rate ratio in float (Sampler::renderNoteResample).
+inline double hydrogenStep(double semitones, int sampleRate, int outputRate) {
+    float step = static_cast<float>(std::pow(1.0594630943593, semitones));
+    step *= static_cast<float>(sampleRate) / static_cast<float>(outputRate);
+    return static_cast<double>(step);
+}
+
 // Small, fast, deterministic PRNG (xorshift64*), usable on the audio thread.
 class Random {
 public:

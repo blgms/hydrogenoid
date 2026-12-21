@@ -164,7 +164,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 7; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 8; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -476,6 +476,10 @@ JNI_FN(jint, nRender)(JNIEnv* env, jclass, jlong handle, jstring path, jint samp
     o.includeMetronome = includeMetronome == JNI_TRUE;
     o.stemsDir = toString(env, stemsDir);
     return H(handle)->engine->renderToFile(o);
+}
+
+JNI_FN(void, nSetInterpolation)(JNIEnv*, jclass, jlong handle, jint mode) {
+    H(handle)->engine->setInterpolation(static_cast<Interpolation>(std::min(4, std::max(0, static_cast<int>(mode)))));
 }
 
 // ---- Sortie audio : latence, tampon, périphérique ------------------------------------

@@ -538,4 +538,10 @@ au fork #21 vers `refonte-multiplateforme` :
     aucun blocage, mais le lecteur MIDI lisait hors du fichier sur une longueur de bloc géante,
     maintenant refusée proprement.
   Nouveau job de CI « Moteur sous sanitizers » à chaque push.
+- **#22 (en cours)** : l'écart sur `test_adsr` vient surtout de l'interpolation. Hydrogen 1.2.7
+  interpole en linéaire par défaut, nous en Hermite. Les cinq modes d'Hydrogen sont maintenant
+  repris à l'identique, linéaire par défaut, au choix dans les Préférences. À 48 kHz, le début
+  de `test_adsr` passe de 23 305 à 98 échantillons hors ±1. Reste une bizarrerie de l'ADSR
+  d'Hydrogen (l'enveloppe avance aussi sur les trames du tampon audio d'avant la note) : non
+  reproduite pour l'instant.
 

@@ -29,6 +29,18 @@ data class LoadReport(val missingSamples: List<String>, val loadedLayers: Int)
 
 enum class ExportFormat(val bits: Int) { PCM16(16), PCM24(24), FLOAT32(32) }
 
+/**
+ * Interpolation des notes transposées ou rééchantillonnées (échantillons à 44,1 kHz joués à
+ * 48 kHz…) : les cinq méthodes d'Hydrogen, dans le même ordre ; linéaire par défaut, comme Hydrogen.
+ */
+enum class Interpolation(val label: String) {
+    LINEAR("Linéaire (comme Hydrogen)"),
+    COSINE("Cosinus"),
+    THIRD("Cubique « third »"),
+    CUBIC("Cubique"),
+    HERMITE("Hermite (plus fidèle aux aigus)"),
+}
+
 /** État de la sortie audio : taille des tampons et latence estimée. */
 data class AudioInfo(
     val sampleRate: Int,
@@ -130,6 +142,8 @@ interface AudioEngine {
 
     /** Sortie audio : tampons et latence (null si pas de sortie ouverte). */
     fun audioInfo(): AudioInfo? = null
+    /** Interpolation des notes transposées ou rééchantillonnées. */
+    fun setInterpolation(mode: Interpolation) {}
     /** Tampon de sortie en trames, 0 = automatique. */
     fun setBufferFrames(frames: Int): Boolean = false
     /** PC : périphériques de sortie disponibles, et celui à utiliser ("" = celui du système). */

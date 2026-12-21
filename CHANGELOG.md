@@ -21,7 +21,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
-- Moteur natif : version 7 (décompte, latence, choix de la sortie audio, automation de vélocité).
+- Moteur natif : version 8 (décompte, latence, sortie audio, automation de vélocité, interpolation).
+- **Interpolation comme Hydrogen** : les notes transposées et les échantillons rééchantillonnés
+  (44,1 kHz joués à 48 kHz, courant sur téléphone) utilisent par défaut l'interpolation linéaire
+  d'Hydrogen (avant : Hermite). Les cinq modes d'Hydrogen sont au choix dans les Préférences,
+  formules identiques. Sur le test `test_adsr` d'Hydrogen à 48 kHz, le début passe de 23 305 à
+  98 échantillons hors ±1.
 - **Robustesse** : nouveau programme de test du moteur (`h2engine_robustness`) qui envoie des
   milliers de fichiers WAV, FLAC et Ogg abîmés aux décodeurs, puis bombarde le moteur de commandes
   depuis un autre fil pendant le rendu audio. En CI : sous AddressSanitizer + UBSan (3 000

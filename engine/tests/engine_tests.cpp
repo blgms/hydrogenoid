@@ -477,6 +477,70 @@ static void testVelocityAutomation() {
     CHECK(std::fabs(std::fabs(y[0]) - std::fabs(x[0]) / 0.25f) < 1e-3f, "pattern mode ignores the automation");
 }
 
+// Interpolations d'Hydrogen (Interpolation.h) : une sinusoïde transposée d'un demi-ton,
+// comparée aux formules d'Hydrogen recalculées ici, pour chacun des cinq modes.
+static void testInterpolationModes() {
+    const int frames = 2000;
+    auto s = std::make_shared<Sample>();
+    s->left.resize(frames);
+    s->right.resize(frames);
+    for (int i = 0; i < frames; ++i) s->left[i] = s->right[i] = static_cast<float>(0.5 * std::sin(i * 0.3));
+    s->frames = frames;
+    s->sampleRate = kRate;
+    const char* names[] = {"linear", "cosine", "third", "cubic", "hermite"};
+    for (int mode = 0; mode < 5; ++mode) {
+        Engine e(kRate);
+        auto kit = std::make_shared<Kit>();
+        KitInstrument ki = instrument("tone", s);
+        ki.params.attack = 0.0f;
+        kit->instruments.push_back(ki);
+        e.commitKit(kit);
+        e.setMaster(1.0f, false);
+        e.setInterpolation(static_cast<Interpolation>(mode));
+        render(e, 16);
+        SongPattern p;
+        p.length = 192;
+        SongNote n = note(0, 0, 1.0f);
+        n.pitch = 1.0f;   // un demi-ton plus haut
+        p.notes.push_back(n);
+        setupPatternMode(e, kit, p, 120.0f);
+        e.setInterpolation(static_cast<Interpolation>(mode));
+        e.play();
+        const auto x = render(e, 600);
+        // Référence : formules d'Hydrogen (pas en float, position accumulée en double).
+        const float step = static_cast<float>(std::pow(1.0594630943593, 1.0));
+        double pos = 0.0;
+        double worst = 0.0;
+        std::vector<float> expect(600);
+        for (int i = 0; i < 600; ++i) {
+            const int k = static_cast<int>(pos);
+            const double mu = pos - k;
+            auto at = [&](int j) { return (j >= 0 && j < frames) ? s->left[j] : 0.0f; };
+            const float y0 = at(k - 1), y1 = at(k), y2 = at(k + 1), y3 = at(k + 2);
+            double v;
+            switch (mode) {
+            case 1: { const double mu2 = (1 - std::cos(mu * 3.14159)) / 2; v = y1 * (1 - mu2) + y2 * mu2; break; }
+            case 2: { const float c0 = y1, c1 = 0.5f * (y2 - y0), c3 = 1.5f * (y1 - y2) + 0.5f * (y3 - y0), c2 = y0 - y1 + c1 - c3;
+                      v = ((c3 * mu + c2) * mu + c1) * mu + c0; break; }
+            case 3: { const double mu2 = mu * mu, a0 = y3 - y2 - y0 + y1, a1 = y0 - y1 - a0, a2 = y2 - y0;
+                      v = a0 * mu * mu2 + a1 * mu2 + a2 * mu + y1; break; }
+            case 4: { const double mu2 = mu * mu, a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3,
+                      a1 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3, a2 = -0.5 * y0 + 0.5 * y2;
+                      v = a0 * mu * mu2 + a1 * mu2 + a2 * mu + y1; break; }
+            default: v = y1 * (1 - mu) + y2 * mu; break;
+            }
+            expect[i] = static_cast<float>(v);
+            pos += step;
+        }
+        // Le rendu applique un gain constant (vélocité, panoramique) : on le mesure puis on compare.
+        double num = 0.0, den = 0.0;
+        for (int i = 0; i < 600; ++i) { num += x[i] * expect[i]; den += expect[i] * expect[i]; }
+        const double g = den > 0 ? num / den : 0.0;
+        for (int i = 0; i < 600; ++i) worst = std::max(worst, std::fabs(x[i] - g * expect[i]));
+        CHECK(worst < 1e-5 && g > 0.1, "interpolation %s matches Hydrogen (max error %g, gain %f)", names[mode], worst, g);
+    }
+}
+
 // Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
 static void testNoDenormals() {
     volatile float tiny = 1.0e-39f;   // dénormal
@@ -597,6 +661,7 @@ int main(int argc, char** argv) {
     testSwingAndLeadLag();
     testSongModeTimeline();
     testLayersAndMuteGroup();
+    testInterpolationModes();
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);

@@ -70,6 +70,9 @@ object NativeBridge {
     @JvmStatic external fun nRenderProgress(handle: Long): Float
     @JvmStatic external fun nCancelRender(handle: Long)
 
+    /** Interpolation des notes transposées ou rééchantillonnées : 0 linéaire … 4 Hermite (Hydrogen). */
+    @JvmStatic external fun nSetInterpolation(handle: Long, mode: Int)
+
     /** [out] : fréquence, rafale, tampon, capacité (trames), latence estimée (ms). */
     @JvmStatic external fun nAudioInfo(handle: Long, out: DoubleArray)
     @JvmStatic external fun nSetBufferFrames(handle: Long, frames: Int): Boolean
