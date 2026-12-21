@@ -68,6 +68,12 @@ object NativeBridge {
     @JvmStatic external fun nRenderProgress(handle: Long): Float
     @JvmStatic external fun nCancelRender(handle: Long)
 
+    /** [out] : fréquence, rafale, tampon, capacité (trames), latence estimée (ms). */
+    @JvmStatic external fun nAudioInfo(handle: Long, out: DoubleArray)
+    @JvmStatic external fun nSetBufferFrames(handle: Long, frames: Int): Boolean
+    @JvmStatic external fun nOutputDevices(handle: Long): Array<String>
+    @JvmStatic external fun nSetOutputDevice(handle: Long, name: String): Boolean
+
     /** [out] : voix volées, commandes perdues, MIDI perdus, notes perdues, xruns, crête CPU ‰, tampon, journal perdu. */
     @JvmStatic external fun nStats(handle: Long, out: LongArray)
     /** Prochain message du moteur « niveau\tétiquette\ttexte », ou null. */

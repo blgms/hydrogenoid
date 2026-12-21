@@ -21,7 +21,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
-- Moteur natif : version 5 (décompte).
+- Moteur natif : version 6 (décompte, latence et choix de la sortie audio).
 - CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
   Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
   quatre séries, journal et captures d'écran en artefacts. Premier lancement réel de l'appli sous
@@ -41,8 +41,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
   pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
   l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.
+- **Latence et sortie audio** (Préférences) : latence de sortie estimée, décrochages depuis le
+  lancement, choix du tampon (Android : multiples de la rafale matérielle, appliqué en direct ;
+  PC : la sortie est rouverte) et, sur PC, du périphérique de sortie (carte son USB, HDMI… ; repli
+  sur la sortie du système si elle a disparu). Réglages conservés d'un lancement à l'autre.
 - Feuille de route (`docs/feuille-de-route.md`) et tickets sur le dépôt
   [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues).
+
+### Corrigé
+
+- **Réglages perdus** : deux réglages changés coup sur coup lançaient deux écritures dans le même
+  fichier temporaire, et la seconde pouvait effacer le fichier de réglages (même risque pour la
+  sauvegarde automatique). Les écritures d'un fichier passent maintenant une par une, dans
+  l'ordre, par un temporaire unique ; test de 200 écritures simultanées.
+- Kits en ligne hors connexion : message « pas de connexion Internet, ou serveur introuvable »
+  sans le texte technique en anglais.
 
 ## [0.4.0] - 2026-12-20
 

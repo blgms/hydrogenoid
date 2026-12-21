@@ -21,6 +21,7 @@ struct Handle {
     std::unique_ptr<Engine> engine;
     std::unique_ptr<AudioDevice> device;
     int bufferFrames = 0;
+    std::string outputDevice;   // PC : nom du périphérique choisi ("" = celui du système)
 };
 
 struct KitBuilder {
@@ -161,7 +162,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 5; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 6; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -183,7 +184,10 @@ JNI_FN(void, nDestroy)(JNIEnv*, jclass, jlong handle) {
 
 JNI_FN(jboolean, nStartAudio)(JNIEnv*, jclass, jlong handle) {
     Handle* h = H(handle);
-    if (!h->device) h->device = createAudioDevice(h->engine.get(), h->bufferFrames);
+    if (!h->device) {
+        h->device = createAudioDevice(h->engine.get(), h->bufferFrames);
+        if (!h->outputDevice.empty()) h->device->setOutputDevice(h->outputDevice);
+    }
     return h->device->start() ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -459,6 +463,42 @@ JNI_FN(jint, nRender)(JNIEnv* env, jclass, jlong handle, jstring path, jint samp
     o.includeMetronome = includeMetronome == JNI_TRUE;
     o.stemsDir = toString(env, stemsDir);
     return H(handle)->engine->renderToFile(o);
+}
+
+// ---- Sortie audio : latence, tampon, périphérique ------------------------------------
+
+// out: [sampleRate, framesPerBurst, bufferFrames, capacityFrames, latencyMs]
+JNI_FN(void, nAudioInfo)(JNIEnv* env, jclass, jlong handle, jdoubleArray out) {
+    Handle* h = H(handle);
+    const AudioDeviceInfo i = h->device ? h->device->info() : AudioDeviceInfo{};
+    const jdouble values[5] = {static_cast<double>(i.sampleRate), static_cast<double>(i.framesPerBurst),
+                               static_cast<double>(i.bufferFrames), static_cast<double>(i.capacityFrames), i.latencyMs};
+    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(5, env->GetArrayLength(out)), values);
+}
+
+JNI_FN(jboolean, nSetBufferFrames)(JNIEnv*, jclass, jlong handle, jint frames) {
+    Handle* h = H(handle);
+    h->bufferFrames = std::max(0, static_cast<int>(frames));
+    return (!h->device || h->device->setBufferFrames(h->bufferFrames)) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNI_FN(jobjectArray, nOutputDevices)(JNIEnv* env, jclass, jlong handle) {
+    Handle* h = H(handle);
+    const std::vector<std::string> names = h->device ? h->device->outputDevices() : std::vector<std::string>{};
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), stringClass, nullptr);
+    for (size_t k = 0; k < names.size(); ++k) {
+        jstring s = javaString(env, names[k]);
+        env->SetObjectArrayElement(array, static_cast<jsize>(k), s);
+        env->DeleteLocalRef(s);
+    }
+    return array;
+}
+
+JNI_FN(jboolean, nSetOutputDevice)(JNIEnv* env, jclass, jlong handle, jstring name) {
+    Handle* h = H(handle);
+    h->outputDevice = toString(env, name);
+    return (!h->device || h->device->setOutputDevice(h->outputDevice)) ? JNI_TRUE : JNI_FALSE;
 }
 
 // ---- Diagnostics ---------------------------------------------------------------------

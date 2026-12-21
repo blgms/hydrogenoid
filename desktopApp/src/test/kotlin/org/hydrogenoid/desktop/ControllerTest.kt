@@ -90,7 +90,6 @@ private class TestPlatform(private val dir: File) : PlatformServices {
 private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine by inner {
     val triggers: MutableList<Pair<Int, Float>> = Collections.synchronizedList(mutableListOf())
     @Volatile var playCalls = 0
-    override fun start(): Boolean = true
     override fun trigger(index: Int, velocity: Float) {
         triggers += index to velocity
         inner.trigger(index, velocity)
@@ -100,6 +99,20 @@ private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine 
         playCalls++
         lastCountIn = countInBars
         inner.play(countInBars)
+    }
+    /** Réglages de sortie reçus, dans l'ordre (« start » marque l'ouverture de la sortie). */
+    val outputCalls: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    override fun setBufferFrames(frames: Int): Boolean {
+        outputCalls += "tampon $frames"
+        return inner.setBufferFrames(frames)
+    }
+    override fun setOutputDevice(name: String): Boolean {
+        outputCalls += "sortie $name"
+        return inner.setOutputDevice(name)
+    }
+    override fun start(): Boolean {
+        outputCalls += "start"
+        return true
     }
 }
 
@@ -253,6 +266,25 @@ class AudioDeviceSmokeTest {
             println("Sortie audio : ok=$ok — ${engine.description()}")
             Thread.sleep(300)
             assertTrue(engine.cpuLoad() < 0.5f)
+            if (!ok) return
+            val info = assertNotNull(engine.audioInfo())
+            println("Latence estimée : ${info.latencyMs} ms — $info")
+            assertTrue(info.latencyMs > 0 && info.bufferFrames > 0)
+            val devices = engine.outputDevices()
+            println("Sorties : $devices")
+            // Tampon plus grand : la sortie est rouverte et continue de tourner.
+            assertTrue(engine.setBufferFrames(1024))
+            Thread.sleep(200)
+            assertTrue(engine.isRunning)
+            println("Avec 1024 trames : ${engine.audioInfo()}")
+            // Sortie inconnue : repli sur celle du système, toujours ouverte.
+            assertTrue(engine.setOutputDevice("Sortie qui n'existe pas"))
+            assertTrue(engine.isRunning)
+            devices.firstOrNull()?.let { assertTrue(engine.setOutputDevice(it)) }
+            assertTrue(engine.setOutputDevice(""))
+            assertTrue(engine.isRunning)
+            Thread.sleep(200)
+            println(engine.pollLogs().joinToString("\n") { "  [${it.tag}] ${it.message}" })
         } finally {
             engine.stop()
             engine.release()
@@ -424,6 +456,30 @@ class Dr101AndOnlineKitsTest {
         assertEquals(2, engine.lastCountIn)
         settle(300)
         assertEquals("2", FileStorage(data).loadSettings()["record.countIn"])
+    }
+
+    @Test
+    fun audioOutputSettingsAreAppliedBeforeOpeningAndKept() {
+        val first = newController()
+        assertEquals(listOf("start"), engine.outputCalls, "rien d'imposé à la sortie par défaut")
+        onMain {
+            first.setAudioBufferFrames(256)
+            first.setAudioOutputDevice("Carte USB")
+        }
+        assertEquals(256, first.state.value.audioBufferFrames)
+        assertEquals("Carte USB", first.state.value.audioDevice)
+        settle(300)
+        val saved = FileStorage(data).loadSettings()
+        assertEquals("256", saved["audio.bufferFrames"])
+        assertEquals("Carte USB", saved["audio.device"])
+        // Relance : tampon et sortie choisis avant d'ouvrir la sortie audio.
+        val second = newController()
+        assertEquals(listOf("tampon 256", "sortie Carte USB", "start"), engine.outputCalls)
+        assertEquals(256, second.state.value.audioBufferFrames)
+        // Retour à l'automatique.
+        onMain { second.setAudioBufferFrames(0) }
+        assertEquals(0, second.state.value.audioBufferFrames)
+        assertEquals("tampon 0", engine.outputCalls.last())
     }
 
     @Test

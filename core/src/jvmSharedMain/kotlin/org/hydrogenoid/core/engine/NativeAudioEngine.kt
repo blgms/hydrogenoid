@@ -202,6 +202,22 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
         return out
     }
 
+    private val audioInfoBuffer = DoubleArray(5)
+
+    override fun audioInfo(): AudioInfo? {
+        if (handle == 0L) return null
+        NativeBridge.nAudioInfo(handle, audioInfoBuffer)
+        val b = audioInfoBuffer
+        if (b[0] <= 0.0) return null
+        return AudioInfo(b[0].toInt(), b[1].toInt(), b[2].toInt(), b[3].toInt(), b[4])
+    }
+
+    override fun setBufferFrames(frames: Int): Boolean = handle != 0L && NativeBridge.nSetBufferFrames(handle, frames)
+
+    override fun outputDevices(): List<String> = if (handle == 0L) emptyList() else NativeBridge.nOutputDevices(handle).toList()
+
+    override fun setOutputDevice(name: String): Boolean = handle != 0L && NativeBridge.nSetOutputDevice(handle, name)
+
     private val statsBuffer = LongArray(8)
 
     override fun stats(): EngineStats? {

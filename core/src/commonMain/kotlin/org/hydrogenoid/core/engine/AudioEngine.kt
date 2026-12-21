@@ -29,6 +29,17 @@ data class LoadReport(val missingSamples: List<String>, val loadedLayers: Int)
 
 enum class ExportFormat(val bits: Int) { PCM16(16), PCM24(24), FLOAT32(32) }
 
+/** État de la sortie audio : taille des tampons et latence estimée. */
+data class AudioInfo(
+    val sampleRate: Int,
+    /** Android : rafale matérielle ; PC : période. */
+    val framesPerBurst: Int,
+    val bufferFrames: Int,
+    val capacityFrames: Int,
+    /** Latence de sortie estimée en millisecondes, -1 si inconnue. */
+    val latencyMs: Double,
+)
+
 /** Message du moteur natif pour le journal de session. */
 data class EngineLogLine(val level: Int, val tag: String, val message: String)
 
@@ -116,4 +127,12 @@ interface AudioEngine {
     /** Messages du moteur en attente (journal de session). */
     fun pollLogs(): List<EngineLogLine> = emptyList()
     fun stats(): EngineStats? = null
+
+    /** Sortie audio : tampons et latence (null si pas de sortie ouverte). */
+    fun audioInfo(): AudioInfo? = null
+    /** Tampon de sortie en trames, 0 = automatique. */
+    fun setBufferFrames(frames: Int): Boolean = false
+    /** PC : périphériques de sortie disponibles, et celui à utiliser ("" = celui du système). */
+    fun outputDevices(): List<String> = emptyList()
+    fun setOutputDevice(name: String): Boolean = false
 }

@@ -44,7 +44,7 @@ private class SilentEngine(private val inner: NativeAudioEngine) : AudioEngine b
 private object NoPlatform : PlatformServices {
     var receiver: ((Int, Int, Int, Long) -> Unit)? = null
     override val platformName = "Test"
-    override val isMobile = false
+    override var isMobile = false   // vrai le temps des captures « téléphone » des Préférences
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun openKitFolder(onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) = onDone(null)
@@ -109,6 +109,8 @@ class ScreenshotTool {
             controller.setPadAction(12, PadAction.RECORD)
             controller.setPadAction(15, PadAction.PLAY_PAUSE)
             controller.loadOnlineKits()
+            // Nom de sortie long, comme ceux des cartes graphiques : vérifie les points de suspension des Préférences.
+            controller.setAudioOutputDevice("Contrôleur audio HDMI/DisplayPort, sortie numérique stéréo (HDMI 2)")
         }
         for (note in listOf(60, 62, 61, 66)) {
             NoPlatform.receiver?.invoke(0x99, note, 70 + note - 60, System.nanoTime())
@@ -117,7 +119,7 @@ class ScreenshotTool {
         Log.w("audio", "Exemple : décrochages audio (xruns) +2 (total 2)")
         Thread.sleep(600)
 
-        data class Shot(val name: String, val wDp: Int, val hDp: Int, val screen: Screen, val dialog: AppDialog? = null)
+        data class Shot(val name: String, val wDp: Int, val hDp: Int, val screen: Screen, val dialog: AppDialog? = null, val mobile: Boolean = false)
         val shots = listOf(
             Shot("phone-portrait-pattern", 393, 873, Screen.PATTERN),
             Shot("phone-portrait-song", 393, 873, Screen.SONG),
@@ -131,15 +133,18 @@ class ScreenshotTool {
             Shot("phone-portrait-padmap", 393, 873, Screen.PADS, AppDialog.PAD_MAP),
             Shot("phone-portrait-journal", 393, 873, Screen.PATTERN, AppDialog.JOURNAL),
             Shot("phone-portrait-online-kits", 393, 873, Screen.KIT, AppDialog.ONLINE_KITS),
+            Shot("phone-portrait-preferences", 393, 873, Screen.PATTERN, AppDialog.PREFERENCES, mobile = true),
             Shot("phone-landscape-pads", 873, 393, Screen.PADS),
             Shot("phone-narrow-pattern", 320, 640, Screen.PATTERN),
             Shot("desktop-pads", 1280, 820, Screen.PADS),
             Shot("desktop-pattern", 1280, 820, Screen.PATTERN),
             Shot("desktop-mixer", 1280, 820, Screen.MIXER),
             Shot("desktop-kit", 1280, 820, Screen.KIT),
+            Shot("desktop-preferences", 1280, 820, Screen.PATTERN, AppDialog.PREFERENCES),
         )
         val density = 1.5f
         for (s in shots) {
+            NoPlatform.isMobile = s.mobile
             ImageComposeScene((s.wDp * density).toInt(), (s.hDp * density).toInt(), Density(density)) {
                 App(controller, initialScreen = s.screen, initialDialog = s.dialog)
             }.use { scene ->

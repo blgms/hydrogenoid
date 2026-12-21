@@ -12,6 +12,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.hydrogenoid.core.engine.AudioEngine
+import org.hydrogenoid.core.engine.AudioInfo
 import org.hydrogenoid.core.engine.EngineStats
 import org.hydrogenoid.core.engine.ExportFormat
 import org.hydrogenoid.core.engine.MeterFrame
@@ -99,6 +100,12 @@ data class AppState(
     val countInBars: Int = 1,
     /** Écran maintenu allumé pendant la lecture (Android). */
     val keepScreenOn: Boolean = true,
+    /** Tampon de sortie demandé en trames (0 = automatique). */
+    val audioBufferFrames: Int = 0,
+    /** PC : périphérique de sortie choisi ("" = celui du système). */
+    val audioDevice: String = "",
+    /** PC : périphériques de sortie disponibles. */
+    val outputDevices: List<String> = emptyList(),
 ) {
     val pattern: Pattern? get() = song.patterns.getOrNull(selectedPattern)
     val instrument: Instrument? get() = song.instruments.getOrNull(selectedInstrument)
@@ -123,6 +130,9 @@ class AppController(
     /** Journal de session de la plate-forme (écran « Journal »), ou null. */
     val logStore: SessionLogStore? = null,
 ) {
+    /** Écritures des réglages une par une, dans l'ordre. */
+    private val settingsIo = io.limitedParallelism(1)
+
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
 
@@ -151,6 +161,12 @@ class AppController(
     private val _midiMonitor = MutableStateFlow(MidiMonitorState())
     /** Moniteur MIDI (messages reçus, horloge), rafraîchi quatre fois par seconde. */
     val midiMonitor: StateFlow<MidiMonitorState> = _midiMonitor.asStateFlow()
+    private val _audioInfo = MutableStateFlow<AudioInfo?>(null)
+    /** Sortie audio : tampons et latence estimée (rafraîchi toutes les 2 s). */
+    val audioInfo: StateFlow<AudioInfo?> = _audioInfo.asStateFlow()
+    private val _audioXruns = MutableStateFlow(-1L)
+    /** Décrochages de la sortie audio depuis le lancement (-1 si inconnu). */
+    val audioXruns: StateFlow<Long> = _audioXruns.asStateFlow()
     private val _padFlash = MutableStateFlow<PadFlash?>(null)
     /** Dernière frappe reçue du contrôleur, pour faire clignoter le pad à l'écran. */
     val padFlash: StateFlow<PadFlash?> = _padFlash.asStateFlow()
@@ -172,7 +188,11 @@ class AppController(
         clock = nowMs
         val settings = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
         applySettings(settings)
+        // Réglages de la sortie appliqués avant son ouverture.
+        _state.value.audioBufferFrames.takeIf { it > 0 }?.let { engine.setBufferFrames(it) }
+        _state.value.audioDevice.takeIf { it.isNotEmpty() }?.let { engine.setOutputDevice(it) }
         val ok = engine.start()
+        refreshAudioInfo()
         _state.update { it.copy(audioOk = ok, audioDescription = engine.description()) }
         drainEngineLog()
         if (ok) {
@@ -275,8 +295,16 @@ class AppController(
     }
 
     /** Signale dans le journal les problèmes que le fil audio ne peut pas raconter lui-même. */
+    private fun refreshAudioInfo() {
+        val info = runCatching { engine.audioInfo() }.getOrNull()
+            ?.let { it.copy(latencyMs = (it.latencyMs * 2).roundToInt() / 2.0) }   // au demi-milliseconde : pas de rafraîchissement inutile
+        if (info != _audioInfo.value) _audioInfo.value = info
+    }
+
     private fun checkEngineStats() {
+        refreshAudioInfo()
         val now = runCatching { engine.stats() }.getOrNull() ?: return
+        if (now.xruns != _audioXruns.value) _audioXruns.value = now.xruns
         val before = lastStats
         lastStats = now
         if (before == null) return
@@ -1142,6 +1170,33 @@ class AppController(
         saveSettings()
     }
 
+    /** Tampon de sortie (0 = automatique) : petit = pads plus réactifs, trop petit = craquements. */
+    fun setAudioBufferFrames(frames: Int) {
+        val ok = engine.setBufferFrames(frames.coerceAtLeast(0))
+        _state.update { it.copy(audioBufferFrames = frames.coerceAtLeast(0), audioDescription = engine.description()) }
+        drainEngineLog()
+        refreshAudioInfo()
+        Log.i("audio", "Tampon demandé : ${if (frames > 0) "$frames trames" else "automatique"}${if (ok) "" else " (refusé par la sortie audio)"}")
+        if (!ok) message("La sortie audio a refusé ce tampon.")
+        saveSettings()
+    }
+
+    /** PC : sortie audio choisie par son nom ("" = celle du système). */
+    fun setAudioOutputDevice(name: String) {
+        val ok = engine.setOutputDevice(name)
+        _state.update { it.copy(audioDevice = name, audioDescription = engine.description(), audioOk = engine.isRunning || ok) }
+        drainEngineLog()
+        refreshAudioInfo()
+        Log.i("audio", "Sortie choisie : ${name.ifEmpty { "celle du système" }}${if (ok) "" else " (ouverture impossible)"}")
+        if (!ok) message("Impossible d'ouvrir la sortie « $name ».")
+        saveSettings()
+    }
+
+    fun refreshOutputDevices() {
+        val list = runCatching { engine.outputDevices() }.getOrDefault(emptyList())
+        _state.update { it.copy(outputDevices = list) }
+    }
+
     fun setKeepScreenOn(on: Boolean) {
         _state.update { it.copy(keepScreenOn = on) }
         platform.keepScreenOn(on && _transport.value.playing)
@@ -1574,6 +1629,8 @@ class AppController(
                 logVerbose = verbose,
                 countInBars = s["record.countIn"]?.toIntOrNull()?.coerceIn(0, 2) ?: 1,
                 keepScreenOn = s["play.keepScreenOn"] != "false",
+                audioBufferFrames = s["audio.bufferFrames"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                audioDevice = s["audio.device"].orEmpty(),
             )
         }
         engine.setMidiSettings(midi)
@@ -1606,8 +1663,11 @@ class AppController(
         values["log.verbose"] = st.logVerbose.toString()
         values["record.countIn"] = st.countInBars.toString()
         values["play.keepScreenOn"] = st.keepScreenOn.toString()
+        values["audio.bufferFrames"] = st.audioBufferFrames.toString()
+        values["audio.device"] = st.audioDevice
         values.putAll(extra)
-        scope.launch(io) { runCatching { storage.saveSettings(values) } }
+        // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
+        scope.launch(settingsIo) { runCatching { storage.saveSettings(values) } }
     }
 
     private fun scheduleAutosave() {

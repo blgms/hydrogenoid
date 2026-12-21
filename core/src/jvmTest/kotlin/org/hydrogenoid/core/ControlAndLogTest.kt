@@ -225,3 +225,26 @@ class ControlAndLogTest {
         }
     }
 }
+
+class FileStorageConcurrencyTest {
+    @Test
+    fun concurrentSettingsWritesNeverLoseTheFile() {
+        val dir = java.nio.file.Files.createTempDirectory("h2store").toFile()
+        try {
+            val storage = org.hydrogenoid.core.io.FileStorage(dir)
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            val tasks = (1..200).map { n ->
+                pool.submit { storage.saveSettings(mapOf("cle" to n.toString(), "fixe" to "oui")) }
+            }
+            tasks.forEach { it.get() }
+            pool.shutdown()
+            val loaded = storage.loadSettings()
+            assertEquals("oui", loaded["fixe"], "le fichier de réglages existe et est complet")
+            assertTrue(loaded["cle"]!!.toInt() in 1..200)
+            val leftovers = dir.walk().filter { it.name.endsWith(".tmp") }.toList()
+            assertTrue(leftovers.isEmpty(), "pas de fichier temporaire laissé : $leftovers")
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+}

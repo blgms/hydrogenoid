@@ -232,7 +232,7 @@ class HttpOnlineKitService(
 
         /** Message lisible pour l'utilisateur. */
         fun describe(e: Throwable): String = when (e) {
-            is java.net.UnknownHostException -> "pas de connexion Internet (serveur ${e.message} introuvable)"
+            is java.net.UnknownHostException -> "pas de connexion Internet, ou serveur introuvable"
             is java.net.SocketTimeoutException -> "le serveur ne répond pas (délai dépassé)"
             is java.net.ConnectException -> "connexion refusée (${e.message})"
             is SSLException -> "connexion sécurisée impossible (${e.message})"
