@@ -18,12 +18,19 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
   pendant le rendu (x86 et ARM), en temps réel comme à l'export.
 - **Interface plus fluide en jouant de la DR-101** : une note reçue ne redessine plus toute
   l'interface.
+- Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
+- Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
+  la simple mise en arrière-plan.
 - CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
-  Android 13** à chaque push : démarrage, 2 000 frappes aléatoires, journal et captures d'écran
-  en artefacts.
+  Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
+  quatre séries, journal et captures d'écran en artefacts. Premier lancement réel de l'appli sous
+  Android : démarrage, moteur, sortie AAudio et kits fonctionnent.
 
 ### Ajouté
 
+- **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
+  pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
+  l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.
 - Feuille de route (`docs/feuille-de-route.md`) et tickets sur le dépôt
   [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues).
 

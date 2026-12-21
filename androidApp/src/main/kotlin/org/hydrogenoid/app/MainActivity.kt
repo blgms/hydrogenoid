@@ -141,7 +141,18 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) Log.w("app", "Le système manque de mémoire (niveau $level)")
+        // Niveaux d'Android : 5/10/15 = mémoire de plus en plus faible, appli visible ;
+        // 20 = interface masquée ; 40/60/80 = appli en arrière-plan, de plus en plus près d'être fermée.
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ->
+                Log.w("app", "En arrière-plan : Android va bientôt fermer l'appli pour libérer de la mémoire (niveau $level)")
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ->
+                Log.i("app", "En arrière-plan : mémoire du système sous tension (niveau $level)")
+            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> Log.d("app") { "Interface masquée (niveau mémoire $level)" }
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                Log.w("app", "Mémoire faible alors que l'appli est utilisée (niveau $level)")
+            else -> Log.d("app") { "Mémoire : niveau $level" }
+        }
     }
 
     override fun onDestroy() {

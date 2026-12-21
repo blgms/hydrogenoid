@@ -117,9 +117,14 @@ class ControlAndLogTest {
         val moved = map.withNote(3, 60)
         assertEquals(-1, moved.notes[0])
         assertEquals(60, moved.notes[3])
+        // Pad 14 : joue le pattern n° 3.
+        val withPattern = map.withPattern(13, 2)
+        assertEquals(PadAction.SELECT_PATTERN, withPattern.actions[13])
+        assertEquals(2, withPattern.patterns[13])
+        assertEquals(MidiTarget.Action(PadAction.SELECT_PATTERN, 13), MidiRouting.build(instruments, withPattern, 0, -1).target(73))
         // Sauvegarde dans les réglages.
-        val back = PadMap.parse(map.serializeNotes(), map.serializeActions(), "true")
-        assertEquals(map, back)
+        val back = PadMap.parse(withPattern.serializeNotes(), withPattern.serializeActions(), "true", withPattern.serializePatterns())
+        assertEquals(withPattern, back)
         assertFalse(PadMap.parse("", null, "true").enabled)
     }
 

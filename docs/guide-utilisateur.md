@@ -190,8 +190,10 @@ pad appris ; **Passer**, **Précédent**, **Terminer** et **Annuler** guident l'
 
 **Piloter l'appli depuis la DR-101** : dans **Pads de la DR-101…**, touchez un pad et choisissez
 son action : Lecture / pause, Arrêt, Enregistrement (lance aussi la lecture), Tap tempo,
-Métronome, Pattern suivant, Pattern précédent. Le pad affiche alors l'action, aussi sur l'écran
-Pads. Exemple pour enregistrer des prises sans toucher le téléphone : pad 13 = Enregistrement,
+Métronome, Pattern suivant, Pattern précédent, ou **Jouer un pattern** précis (choisi dans la
+liste) : comme dans Hydrogen, le pattern démarre à la fin de celui en cours, et la lecture se lance
+si elle était arrêtée (en mode pattern). De quoi arranger un morceau en direct depuis la DR-101.
+Le pad affiche alors l'action, aussi sur l'écran Pads. Exemple pour enregistrer des prises sans toucher le téléphone : pad 13 = Enregistrement,
 pad 16 = Lecture / pause.
 
 **MIDI et DR-101…** (menu ☰) : liste des entrées, connexion automatique, canal (laissez « Tous »),

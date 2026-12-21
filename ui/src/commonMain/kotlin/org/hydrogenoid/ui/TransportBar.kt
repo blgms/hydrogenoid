@@ -46,7 +46,7 @@ import org.hydrogenoid.core.model.PlaybackMode
 import kotlin.math.roundToInt
 
 @Composable
-fun TransportBar(controller: AppController, state: AppState, compact: Boolean, onDialog: (AppDialog) -> Unit) {
+fun TransportBar(controller: AppController, state: AppState, compact: Boolean, onDialog: (AppDialog) -> Unit, narrow: Boolean = false) {
     val song = state.song
     val title = (if (state.modified) "• " else "") + song.name
     if (compact) {
@@ -55,12 +55,14 @@ fun TransportBar(controller: AppController, state: AppState, compact: Boolean, o
                 MainMenu(controller, state, onDialog)
                 TransportButtons(controller, state)
                 Spacer(Modifier.weight(1f))
-                BpmControl(controller, state)
+                BpmControl(controller, state, narrow)
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ModeSwitch(controller, song.mode)
-                ToggleButton("Boucle", song.loopEnabled, controller::toggleLoop)
+                // Écran étroit (moins de 380 dp) : boucle en icône pour garder de la place.
+                if (narrow) IconButton2(H2Icons.Loop, "Boucle", controller::toggleLoop, active = song.loopEnabled, size = 34.dp)
+                else ToggleButton("Boucle", song.loopEnabled, controller::toggleLoop)
                 IconButton2(H2Icons.Metronome, "Métronome", controller::toggleMetronome, active = state.metronomeOn, size = 34.dp)
                 PositionDisplay(controller, Modifier.weight(1f))
                 IconButton2(H2Icons.Undo, "Annuler", controller::undo, enabled = state.canUndo, size = 34.dp)
@@ -115,18 +117,23 @@ private fun ModeSwitch(controller: AppController, mode: PlaybackMode) {
 }
 
 @Composable
-private fun BpmControl(controller: AppController, state: AppState) {
+private fun BpmControl(controller: AppController, state: AppState, narrow: Boolean = false) {
     val transport by controller.transport.collectAsState()
     var editing by remember { mutableStateOf(false) }
     val shown = if (transport.clockLocked || (transport.playing && state.song.isTimelineActivated)) transport.bpm else state.song.bpm
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Stepper(
-            value = formatBpm(shown),
-            onMinus = { controller.setBpm(state.song.bpm - 1f) },
-            onPlus = { controller.setBpm(state.song.bpm + 1f) },
-            onValueClick = { editing = true },
-            width = 62.dp,
-        )
+        if (narrow) {
+            // Sans boutons − / + : on touche la valeur pour saisir le tempo.
+            ToggleButton(formatBpm(shown), false, { editing = true }, minWidth = 52.dp)
+        } else {
+            Stepper(
+                value = formatBpm(shown),
+                onMinus = { controller.setBpm(state.song.bpm - 1f) },
+                onPlus = { controller.setBpm(state.song.bpm + 1f) },
+                onValueClick = { editing = true },
+                width = 62.dp,
+            )
+        }
         Spacer(Modifier.width(4.dp))
         ToggleButton("TAP", false, controller::tapTempo, minWidth = 40.dp)
     }

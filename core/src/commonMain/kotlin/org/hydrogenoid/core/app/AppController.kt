@@ -772,7 +772,7 @@ class AppController(
         val st = _state.value
         val action = if (st.padMap.enabled) st.padMap.actions.getOrNull(pad) else null
         if (action != null && action != PadAction.SOUND) {
-            runPadAction(action)
+            runPadAction(action, pad)
             return
         }
         val index = st.padPage * PadMap.PAD_COUNT + pad
@@ -861,7 +861,7 @@ class AppController(
         }
         when (target) {
             is MidiTarget.Sound -> recordHit(target.instrument, velocity / 127f)
-            is MidiTarget.Action -> runPadAction(target.action)
+            is MidiTarget.Action -> runPadAction(target.action, target.pad)
             MidiTarget.Unmapped -> {}
         }
     }
@@ -875,9 +875,9 @@ class AppController(
     }
 
     /** Action d'un pad du contrôleur ou de l'écran (pilotage de l'appli depuis la DR-101). */
-    fun runPadAction(action: PadAction) {
+    fun runPadAction(action: PadAction, pad: Int = -1) {
         val st = _state.value
-        Log.i("midi", "Action de pad : ${action.label}")
+        Log.i("midi", "Action de pad : ${action.label}${if (pad >= 0) " (pad ${pad + 1})" else ""}")
         when (action) {
             PadAction.SOUND -> {}
             PadAction.PLAY_PAUSE -> togglePlay()
@@ -889,6 +889,18 @@ class AppController(
             }
             PadAction.TAP_TEMPO -> tapTempo()
             PadAction.METRONOME -> toggleMetronome()
+            PadAction.SELECT_PATTERN -> {
+                val index = st.padMap.patterns.getOrNull(pad) ?: -1
+                if (index !in st.song.patterns.indices) {
+                    message("Aucun pattern associé à ce pad (Pads de la DR-101).")
+                } else {
+                    // Comme « select and play pattern » d'Hydrogen : en lecture, le changement
+                    // se fait à la fin du pattern en cours ; à l'arrêt, la lecture démarre.
+                    if (st.song.mode != PlaybackMode.PATTERN) setMode(PlaybackMode.PATTERN)
+                    selectPattern(index)
+                    if (!_transport.value.playing) togglePlay()
+                }
+            }
             PadAction.NEXT_PATTERN, PadAction.PREVIOUS_PATTERN -> {
                 val count = st.song.patterns.size
                 if (count > 0) {
@@ -976,6 +988,15 @@ class AppController(
     fun setPadMapEnabled(enabled: Boolean) {
         _state.update { it.copy(padMap = it.padMap.copy(enabled = enabled && it.padMap.learnedCount > 0)) }
         Log.i("midi", if (_state.value.padMap.enabled) "Carte des pads apprise activée" else "Pads joués par la note MIDI des instruments")
+        rebuildMidiRouting()
+        saveSettings()
+    }
+
+    /** Le pad [pad] joue le pattern [pattern] (action « Jouer un pattern choisi »). */
+    fun setPadPattern(pad: Int, pattern: Int) {
+        if (pad !in 0 until PadMap.PAD_COUNT || pattern !in song.patterns.indices) return
+        _state.update { it.copy(padMap = it.padMap.withPattern(pad, pattern)) }
+        Log.i("midi", "Pad ${pad + 1} : joue le pattern « ${song.patterns[pattern].name} »")
         rebuildMidiRouting()
         saveSettings()
     }
@@ -1516,7 +1537,7 @@ class AppController(
             includeMetronome = s["export.metronome"] == "true",
         )
         val resolution = runCatching { GridResolution.valueOf(s["ui.resolution"] ?: "") }.getOrDefault(GridResolution.SIXTEENTH)
-        val padMap = PadMap.parse(s["pads.notes"], s["pads.actions"], s["pads.enabled"])
+        val padMap = PadMap.parse(s["pads.notes"], s["pads.actions"], s["pads.enabled"], s["pads.patterns"])
         rememberedMidiName = s["midi.deviceName"].orEmpty()
         val verbose = s["log.verbose"] == "true"
         logStore?.verbose = verbose
@@ -1552,6 +1573,7 @@ class AppController(
         values["pads.notes"] = st.padMap.serializeNotes()
         values["pads.actions"] = st.padMap.serializeActions()
         values["pads.enabled"] = st.padMap.enabled.toString()
+        values["pads.patterns"] = st.padMap.serializePatterns()
         values["pads.page"] = st.padPage.toString()
         values["log.verbose"] = st.logVerbose.toString()
         values.putAll(extra)

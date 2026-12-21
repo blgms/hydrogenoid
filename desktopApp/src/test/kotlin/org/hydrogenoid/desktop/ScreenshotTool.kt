@@ -132,6 +132,7 @@ class ScreenshotTool {
             Shot("phone-portrait-journal", 393, 873, Screen.PATTERN, AppDialog.JOURNAL),
             Shot("phone-portrait-online-kits", 393, 873, Screen.KIT, AppDialog.ONLINE_KITS),
             Shot("phone-landscape-pads", 873, 393, Screen.PADS),
+            Shot("phone-narrow-pattern", 320, 640, Screen.PATTERN),
             Shot("desktop-pads", 1280, 820, Screen.PADS),
             Shot("desktop-pattern", 1280, 820, Screen.PATTERN),
             Shot("desktop-mixer", 1280, 820, Screen.MIXER),

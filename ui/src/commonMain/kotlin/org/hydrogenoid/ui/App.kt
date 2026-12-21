@@ -78,8 +78,9 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
                 val landscape = maxWidth > maxHeight
                 val compact = maxWidth < 600.dp
                 val tall = maxHeight >= 560.dp
+                val narrow = maxWidth < 380.dp
                 Column(Modifier.fillMaxSize()) {
-                    TransportBar(controller, state, compact = compact, onDialog = { dialog = it })
+                    TransportBar(controller, state, compact = compact, onDialog = { dialog = it }, narrow = narrow)
                     HorizontalDivider(color = H2Colors.darker)
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         if (!compact || landscape) {

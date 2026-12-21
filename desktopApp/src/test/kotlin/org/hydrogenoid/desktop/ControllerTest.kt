@@ -355,12 +355,27 @@ class Dr101AndOnlineKitsTest {
         assertEquals(plays + 1, engine.playCalls)
         assertTrue(engine.triggers.isEmpty(), "un pad d'action ne joue pas de son")
 
+        // Pad 15 = jouer le 2e pattern : passage en mode pattern, sélection, lecture.
+        onMain {
+            controller.addPattern()
+            controller.selectPattern(0)
+            controller.setMode(PlaybackMode.SONG)
+            controller.setPadPattern(14, 1)
+        }
+        val playsBefore = engine.playCalls
+        platform.send(0x99, 74, 100)
+        settle(200)
+        assertEquals(1, controller.state.value.selectedPattern)
+        assertEquals(PlaybackMode.PATTERN, controller.state.value.song.mode)
+        assertEquals(playsBefore + 1, engine.playCalls)
+
         // Moniteur : notes comptées, pas d'horloge.
         settle(400)
         val monitor = controller.midiMonitor.value
         assertTrue(monitor.notes >= 4, "notes ${monitor.notes}")
         assertEquals(0L, monitor.clockPulses)
-        assertTrue(monitor.events.first().text.contains("Lecture / pause"), monitor.events.first().text)
+        assertTrue(monitor.events.first().text.contains("Jouer un pattern choisi (pad 15)"), monitor.events.first().text)
+        assertTrue(monitor.events.any { it.text.contains("Lecture / pause (pad 16)") })
 
         // Réglages enregistrés.
         settle(300)

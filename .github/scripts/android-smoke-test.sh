@@ -25,18 +25,28 @@ if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
   fail=1
 fi
 
-echo "== Frappes aléatoires (monkey, 2000 événements)"
-adb shell monkey -p "$PKG" --pct-syskeys 0 --pct-appswitch 0 --pct-nav 0 --pct-majornav 0 \
-  --throttle 100 -s 42 -v 2000 > "$OUT/monkey.txt" 2>&1
-sleep 3
-adb exec-out screencap -p > "$OUT/2-apres-monkey.png"
+# Frappes aléatoires en 4 séries de 500 : l'appli est ramenée au premier plan avant
+# chaque série (un geste peut l'envoyer en arrière-plan). Le monkey ignore les
+# plantages des autres applis de l'émulateur (lanceur Google…) : seuls ceux de
+# Hydrogenoid comptent, d'après le journal système.
+for serie in 1 2 3 4; do
+  echo "== Frappes aléatoires, série $serie/4"
+  adb shell am start -n "$PKG/.MainActivity" > /dev/null
+  sleep 2
+  adb shell monkey -p "$PKG" --ignore-crashes --ignore-timeouts --ignore-security-exceptions --ignore-native-crashes \
+    --pct-syskeys 0 --pct-appswitch 0 --pct-nav 0 --pct-majornav 0 \
+    --throttle 100 -s $((41 + serie)) -v 500 >> "$OUT/monkey.txt" 2>&1
+  sleep 2
+  adb exec-out screencap -p > "$OUT/$((serie + 1))-apres-serie-$serie.png"
+done
 
 adb logcat -d > "$OUT/logcat-complet.txt"
 adb logcat -d -s Hydrogenoid:V h2engine:V AndroidRuntime:E DEBUG:V > "$OUT/logcat-hydrogenoid.txt"
 
-if grep -q "FATAL EXCEPTION" "$OUT/logcat-complet.txt"; then
-  echo "ÉCHEC : plantage Java/Kotlin"
-  grep -A40 "FATAL EXCEPTION" "$OUT/logcat-complet.txt" | head -80
+# Plantage Java/Kotlin de notre processus (les autres applis sont ignorées).
+if grep -A2 "FATAL EXCEPTION" "$OUT/logcat-complet.txt" | grep -q "Process: $PKG"; then
+  echo "ÉCHEC : plantage Java/Kotlin de Hydrogenoid"
+  grep -B2 -A40 "Process: $PKG" "$OUT/logcat-complet.txt" | head -80
   fail=1
 fi
 # Plantage natif (moteur C++) : rapport « tombstone » du système pour notre paquet.
@@ -45,17 +55,18 @@ if grep -q ">>> $PKG <<<" "$OUT/logcat-complet.txt"; then
   grep -B5 -A40 ">>> $PKG <<<" "$OUT/logcat-complet.txt" | head -80
   fail=1
 fi
-if grep -q -E "// CRASH|Monkey aborted" "$OUT/monkey.txt"; then
+if grep -q "// CRASH: $PKG" "$OUT/monkey.txt"; then
   echo "ÉCHEC : plantage pendant les frappes aléatoires"
-  grep -A20 "// CRASH" "$OUT/monkey.txt" | head -40
+  grep -A20 "// CRASH: $PKG" "$OUT/monkey.txt" | head -40
   fail=1
 fi
-if grep -q "// NOT RESPONDING" "$OUT/monkey.txt"; then
-  echo "ATTENTION : l'appli a cessé de répondre (ANR) pendant les frappes aléatoires"
+if grep -q -E "ANR in $PKG|NOT RESPONDING: $PKG" "$OUT/logcat-complet.txt" "$OUT/monkey.txt"; then
+  echo "ATTENTION : Hydrogenoid a cessé de répondre (ANR) pendant les frappes aléatoires"
+  grep -A10 "ANR in $PKG" "$OUT/logcat-complet.txt" | head -20
 fi
-if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
-  echo "ATTENTION : l'appli n'est plus en cours d'exécution après les frappes aléatoires"
-fi
+autres=$(grep -A2 "FATAL EXCEPTION" "$OUT/logcat-complet.txt" | grep -o "Process: [a-z0-9_.]*" | grep -v "$PKG" | sort -u | tr '\n' ' ')
+[ -n "$autres" ] && echo "(plantages d'autres applis de l'émulateur, sans rapport : $autres)"
+echo "Frappes injectées : $(grep -o 'Events injected: [0-9]*' "$OUT/monkey.txt" | awk '{s+=$3} END {print s}')"
 
 echo "== Journal de l'appli (extrait)"
 grep -E "Démarrage|Moteur natif|Sortie|Kits disponibles|Chanson|Échantillons|ERREUR|ATTENTION|crash" "$OUT/logcat-hydrogenoid.txt" | head -40
