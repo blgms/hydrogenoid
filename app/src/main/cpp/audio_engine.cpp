@@ -31,6 +31,7 @@ struct Instrument {
     float panR = 1.0f;
     float gain = 1.0f;
     bool muted = false;
+    bool soloed = false;
     bool applyVelocity = true;
 };
 
@@ -41,6 +42,16 @@ struct Voice {
     float leftGain = 0.0f;
     float rightGain = 0.0f;
     bool active = false;
+    int instrumentId = -1; // instrument d'origine, pour le rechargement de kits
+};
+
+constexpr int kMaxSteps = 256;
+
+// Une étape du séquenceur : au plus une note par instrument.
+struct Step {
+    int count = 0;
+    int instruments[kMaxInstruments];
+    float velocities[kMaxInstruments];
 };
 
 // Lecteur WAV minimal : PCM 16/24/32 bits et float 32 bits, mono ou stéréo
@@ -171,9 +182,95 @@ public:
 
 class Engine : public oboe::AudioStreamCallback {
 public:
-    explicit Engine(int32_t sampleRate) : sampleRate_(sampleRate) {}
+    explicit Engine(int32_t sampleRate) : sampleRate_(sampleRate) {
+        stepFrames_ = computeStepFrames(bpm_);
+        clickAccent_ = synthesizeClick(2000.0f, 0.030f, 0.9f);
+        clickNormal_ = synthesizeClick(1200.0f, 0.020f, 0.6f);
+    }
+
+    // Clic de métronome : sinusoïde à décroissance exponentielle, généré une
+    // fois pour toutes (aucun sample à charger depuis un fichier).
+    std::vector<float> synthesizeClick(float frequency, float durationSeconds,
+                                       float amplitude) const {
+        constexpr float kPi = 3.14159265358979f;
+        const int32_t n = (int32_t) (sampleRate_ * durationSeconds);
+        std::vector<float> out(n);
+        for (int32_t i = 0; i < n; i++) {
+            const float t = (float) i / (float) sampleRate_;
+            out[i] = amplitude * std::sin(2.0f * kPi * frequency * t) * std::exp(-t * 90.0f);
+        }
+        return out;
+    }
+
+    void startClickLocked(bool accent) {
+        const std::vector<float>& click = accent ? clickAccent_ : clickNormal_;
+        metroData_ = click.data();
+        metroFrameCount_ = (int32_t) click.size();
+        metroPosition_ = 0.0f;
+    }
 
     ~Engine() override { stop(); }
+
+    float computeStepFrames(float bpm) const {
+        // Une étape = une double-croche (un quarter / 4).
+        return sampleRate_ * 60.0f / (bpm * 4.0f);
+    }
+
+    // Déclenche une note ; mutex_ doit être tenu par l'appelant.
+    void triggerLocked(int instrumentId, float velocity) {
+        if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+        Instrument& instrument = instruments_[instrumentId];
+        if (instrument.muted) return;
+        // Dès qu'au moins un instrument est en solo, les autres sont silencieux.
+        if (soloCount_ > 0 && !instrument.soloed) return;
+
+        // Couche dont la plage [min, max) contient la vélocité.
+        Layer* selected = nullptr;
+        for (int i = 0; i < instrument.layerCount; i++) {
+            Layer& layer = instrument.layers[i];
+            if (!layer.loaded) continue;
+            if (velocity >= layer.minVelocity && velocity < layer.maxVelocity) {
+                selected = &layer;
+                break;
+            }
+        }
+        if (selected == nullptr) {
+            // Hors de toutes les plages : couche à la plage la plus proche.
+            float bestDistance = 0.0f;
+            for (int i = 0; i < instrument.layerCount; i++) {
+                Layer& layer = instrument.layers[i];
+                if (!layer.loaded) continue;
+                const float distance = velocity < layer.minVelocity
+                    ? layer.minVelocity - velocity
+                    : velocity - layer.maxVelocity;
+                if (selected == nullptr || distance < bestDistance) {
+                    selected = &layer;
+                    bestDistance = distance;
+                }
+            }
+        }
+        if (selected == nullptr || selected->samples.empty()) return;
+
+        const float velocityGain = instrument.applyVelocity ? velocity : 1.0f;
+        const float baseGain = instrument.volume * instrument.gain * selected->gain * velocityGain;
+
+        Voice& voice = voices_[nextVoice_];
+        nextVoice_ = (nextVoice_ + 1) % kMaxVoices;
+        voice.data = selected->samples.data();
+        voice.frameCount = (int32_t) selected->samples.size();
+        voice.position = 0.0f;
+        voice.leftGain = baseGain * instrument.panL;
+        voice.rightGain = baseGain * instrument.panR;
+        voice.active = true;
+        voice.instrumentId = instrumentId;
+    }
+
+    void fireStepLocked(int step) {
+        const Step& s = steps_[step];
+        for (int i = 0; i < s.count; i++) {
+            triggerLocked(s.instruments[i], s.velocities[i]);
+        }
+    }
 
     bool start() {
         oboe::AudioStreamBuilder builder;
@@ -202,24 +299,60 @@ public:
                                           int32_t numFrames) override {
         float* output = static_cast<float*>(audioData);
         std::lock_guard<std::mutex> lock(mutex_);
-        std::memset(output, 0, sizeof(float) * numFrames * 2);
 
-        for (auto& voice : voices_) {
-            if (!voice.active) continue;
-            for (int32_t f = 0; f < numFrames; f++) {
+        for (int32_t f = 0; f < numFrames; f++) {
+            // Transport : déclenchement des notes à la frame près.
+            if (playing_ && totalSteps_ > 0) {
+                if (framesToNextStep_ <= 0.0f) {
+                    if (metronomeEnabled_ && currentStep_ % metronomeBeatSteps_ == 0) {
+                        // Clic calé sur le transport, accentué sur le 1er temps.
+                        startClickLocked(currentStep_ % metronomeMeasureSteps_ == 0);
+                    }
+                    fireStepLocked(currentStep_);
+                    currentStepUi_ = currentStep_;
+                    currentStep_ = (currentStep_ + 1) % totalSteps_;
+                    if (currentStep_ == 0 && hasPendingPattern_) {
+                        // Fin de boucle : le pattern en attente devient actif.
+                        memcpy(steps_, pendingSteps_, sizeof(steps_));
+                        totalSteps_ = pendingTotalSteps_;
+                        hasPendingPattern_ = false;
+                    }
+                    framesToNextStep_ += stepFrames_;
+                }
+                framesToNextStep_ -= 1.0f;
+            }
+
+            float left = 0.0f;
+            float right = 0.0f;
+            for (auto& voice : voices_) {
+                if (!voice.active) continue;
                 if (voice.position >= voice.frameCount) {
                     voice.active = false;
-                    break;
+                    continue;
                 }
                 const float s = voice.data[(int32_t) voice.position];
-                output[2 * f] += s * voice.leftGain;
-                output[2 * f + 1] += s * voice.rightGain;
+                left += s * voice.leftGain;
+                right += s * voice.rightGain;
                 voice.position += 1.0f;
             }
-        }
-
-        for (int32_t i = 0; i < numFrames * 2; i++) {
-            output[i] = std::tanh(output[i] * masterVolume_);
+            if (metroData_ != nullptr) {
+                if (metroPosition_ >= metroFrameCount_) {
+                    metroData_ = nullptr;
+                } else {
+                    const float s = metroData_[(int32_t) metroPosition_];
+                    left += s;
+                    right += s;
+                    metroPosition_ += 1.0f;
+                }
+            }
+            output[2 * f] = std::tanh(left * masterVolume_);
+            output[2 * f + 1] = std::tanh(right * masterVolume_);
+            if (monoOutput_) {
+                // Bouton S/M de la piste maître : sommation stéréo → mono.
+                const float mono = (output[2 * f] + output[2 * f + 1]) * 0.5f;
+                output[2 * f] = mono;
+                output[2 * f + 1] = mono;
+            }
         }
         return oboe::DataCallbackResult::Continue;
     }
@@ -228,9 +361,37 @@ public:
     Instrument instruments_[kMaxInstruments];
     Voice voices_[kMaxVoices];
     float masterVolume_ = 1.0f;
+    bool monoOutput_ = false;
+    int soloCount_ = 0;
     int32_t sampleRate_;
     oboe::AudioStream* stream_ = nullptr;
     int nextVoice_ = 0;
+
+    // Transport du séquenceur (protégé par mutex_).
+    Step steps_[kMaxSteps];
+    int totalSteps_ = 0;
+    // Pattern en attente de bascule, appliqué à la prochaine boucle.
+    Step pendingSteps_[kMaxSteps];
+    int pendingTotalSteps_ = 0;
+    bool hasPendingPattern_ = false;
+    bool playing_ = false;
+    bool paused_ = false;
+    int currentStep_ = 0;
+    int currentStepUi_ = -1;
+    float framesToNextStep_ = 0.0f;
+    float stepFrames_ = 0.0f;
+    float bpm_ = 120.0f;
+
+    // Métronome (protégé par mutex_). Une étape = une double-croche, donc un
+    // temps vaut 16/denominator étapes et une mesure numerator × ce nombre.
+    bool metronomeEnabled_ = false;
+    int metronomeBeatSteps_ = 4;
+    int metronomeMeasureSteps_ = 16;
+    std::vector<float> clickAccent_;
+    std::vector<float> clickNormal_;
+    const float* metroData_ = nullptr;
+    int32_t metroFrameCount_ = 0;
+    float metroPosition_ = 0.0f;
 };
 
 Engine* fromHandle(jlong handle) {
@@ -273,6 +434,12 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearInstrument(JNIEnv*, jclass
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+    // Les voix de cet instrument pointent vers ses samples : on les éteint
+    // AVANT de libérer les buffers, sinon lecture de mémoire libérée.
+    for (auto& voice : engine->voices_) {
+        if (voice.active && voice.instrumentId == instrumentId) voice.active = false;
+    }
+    if (engine->instruments_[instrumentId].soloed) engine->soloCount_--;
     engine->instruments_[instrumentId] = Instrument();
 }
 
@@ -305,7 +472,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeAddLayer(JNIEnv* env, jclass, j
 extern "C" JNIEXPORT void JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetInstrumentParams(
     JNIEnv*, jclass, jlong handle, jint instrumentId, jfloat volume, jfloat panL, jfloat panR,
-    jfloat gain, jboolean muted, jboolean applyVelocity) {
+    jfloat gain, jboolean muted, jboolean soloed, jboolean applyVelocity) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
@@ -315,7 +482,19 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetInstrumentParams(
     instrument.panR = panR;
     instrument.gain = gain;
     instrument.muted = muted;
+    if (instrument.soloed != (bool) soloed) {
+        engine->soloCount_ += soloed ? 1 : -1;
+        instrument.soloed = soloed;
+    }
     instrument.applyVelocity = applyVelocity;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMonoOutput(JNIEnv*, jclass, jlong handle,
+                                                               jboolean mono) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->monoOutput_ = mono;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -323,46 +502,222 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeTrigger(JNIEnv*, jclass, jlong 
                                                          jint instrumentId, jfloat velocity) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->triggerLocked(instrumentId, velocity);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetTempo(JNIEnv*, jclass, jlong handle,
+                                                          jfloat bpm) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->bpm_ = std::min(400.0f, std::max(20.0f, bpm));
+    engine->stepFrames_ = engine->computeStepFrames(engine->bpm_);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    for (auto& step : engine->steps_) step.count = 0;
+    engine->totalSteps_ = 0;
+    engine->currentStep_ = 0;
+    engine->currentStepUi_ = -1;
+    engine->framesToNextStep_ = 0.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPatternLength(JNIEnv*, jclass, jlong handle,
+                                                                  jint totalSteps) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->totalSteps_ = std::min(kMaxSteps, std::max(0, (int) totalSteps));
+    if (engine->currentStep_ >= engine->totalSteps_) engine->currentStep_ = 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetStepNote(JNIEnv*, jclass, jlong handle,
+                                                             jint step, jint instrumentId,
+                                                             jfloat velocity) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (step < 0 || step >= engine->totalSteps_ || step >= kMaxSteps) return;
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
-    Instrument& instrument = engine->instruments_[instrumentId];
-    if (instrument.muted) return;
-
-    // Couche dont la plage [min, max) contient la vélocité.
-    Layer* selected = nullptr;
-    for (int i = 0; i < instrument.layerCount; i++) {
-        Layer& layer = instrument.layers[i];
-        if (!layer.loaded) continue;
-        if (velocity >= layer.minVelocity && velocity < layer.maxVelocity) {
-            selected = &layer;
-            break;
-        }
+    Step& s = engine->steps_[step];
+    int index = -1;
+    for (int i = 0; i < s.count; i++) {
+        if (s.instruments[i] == instrumentId) { index = i; break; }
     }
-    if (selected == nullptr) {
-        // Hors de toutes les plages : couche à la plage la plus proche.
-        float bestDistance = 0.0f;
-        for (int i = 0; i < instrument.layerCount; i++) {
-            Layer& layer = instrument.layers[i];
-            if (!layer.loaded) continue;
-            const float distance = velocity < layer.minVelocity
-                ? layer.minVelocity - velocity
-                : velocity - layer.maxVelocity;
-            if (selected == nullptr || distance < bestDistance) {
-                selected = &layer;
-                bestDistance = distance;
-            }
+    if (velocity <= 0.0f) {
+        if (index >= 0) {
+            s.instruments[index] = s.instruments[s.count - 1];
+            s.velocities[index] = s.velocities[s.count - 1];
+            s.count--;
         }
+        return;
     }
-    if (selected == nullptr || selected->samples.empty()) return;
+    if (index >= 0) {
+        s.velocities[index] = velocity;
+    } else if (s.count < kMaxInstruments) {
+        s.instruments[s.count] = instrumentId;
+        s.velocities[s.count] = velocity;
+        s.count++;
+    }
+}
 
-    const float velocityGain = instrument.applyVelocity ? velocity : 1.0f;
-    const float baseGain = instrument.volume * instrument.gain * selected->gain * velocityGain;
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    for (auto& step : engine->pendingSteps_) step.count = 0;
+    engine->pendingTotalSteps_ = 0;
+    engine->hasPendingPattern_ = false;
+}
 
-    Voice& voice = engine->voices_[engine->nextVoice_];
-    engine->nextVoice_ = (engine->nextVoice_ + 1) % kMaxVoices;
-    voice.data = selected->samples.data();
-    voice.frameCount = (int32_t) selected->samples.size();
-    voice.position = 0.0f;
-    voice.leftGain = baseGain * instrument.panL;
-    voice.rightGain = baseGain * instrument.panR;
-    voice.active = true;
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPendingPatternLength(JNIEnv*, jclass, jlong handle,
+                                                                         jint totalSteps) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->pendingTotalSteps_ = std::min(kMaxSteps, std::max(0, (int) totalSteps));
+    engine->hasPendingPattern_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPendingStepNote(JNIEnv*, jclass, jlong handle,
+                                                                    jint step, jint instrumentId,
+                                                                    jfloat velocity) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (step < 0 || step >= engine->pendingTotalSteps_ || step >= kMaxSteps) return;
+    if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+    Step& s = engine->pendingSteps_[step];
+    int index = -1;
+    for (int i = 0; i < s.count; i++) {
+        if (s.instruments[i] == instrumentId) { index = i; break; }
+    }
+    if (velocity <= 0.0f) {
+        if (index >= 0) {
+            s.instruments[index] = s.instruments[s.count - 1];
+            s.velocities[index] = s.velocities[s.count - 1];
+            s.count--;
+        }
+        return;
+    }
+    if (index >= 0) {
+        s.velocities[index] = velocity;
+    } else if (s.count < kMaxInstruments) {
+        s.instruments[s.count] = instrumentId;
+        s.velocities[s.count] = velocity;
+        s.count++;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeCommitPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (engine->pendingTotalSteps_ > 0) engine->hasPendingPattern_ = true;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeCancelPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->hasPendingPattern_ = false;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeHasPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return engine->hasPendingPattern_ ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronome(JNIEnv*, jclass, jlong handle,
+                                                              jboolean enabled) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->metronomeEnabled_ = enabled == JNI_TRUE;
+    if (!engine->metronomeEnabled_) engine->metroData_ = nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronomeSignature(JNIEnv*, jclass, jlong handle,
+                                                                       jint numerator,
+                                                                       jint denominator) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    // Une étape = une double-croche : un temps vaut 16/denominator étapes.
+    const int beatSteps = denominator > 0 ? 16 / denominator : 4;
+    engine->metronomeBeatSteps_ = std::max(1, beatSteps);
+    const int measureNumerator = std::max(1, (int) numerator);
+    engine->metronomeMeasureSteps_ = measureNumerator * engine->metronomeBeatSteps_;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeStartSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (engine->totalSteps_ <= 0) return;
+    if (!engine->paused_) {
+        // Démarrage depuis l'arrêt : on repart du début.
+        engine->currentStep_ = 0;
+        engine->currentStepUi_ = -1;
+        engine->framesToNextStep_ = 0.0f;
+    }
+    // Sinon reprise de pause : on conserve la position.
+    engine->playing_ = true;
+    engine->paused_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativePauseSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->playing_) return;
+    engine->playing_ = false;
+    engine->paused_ = true;
+    engine->metroData_ = nullptr;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->playing_ = false;
+    engine->paused_ = false;
+    engine->metroData_ = nullptr;
+    engine->hasPendingPattern_ = false;
+    engine->currentStep_ = 0;
+    engine->currentStepUi_ = -1;
+    engine->framesToNextStep_ = 0.0f;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeIsSequencerPlaying(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return engine->playing_ ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetCurrentStep(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return (engine->playing_ || engine->paused_) ? engine->currentStepUi_ : -1;
+}
+
+extern "C" JNIEXPORT jfloat JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetTransportPosition(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->playing_ || engine->totalSteps_ <= 0 || engine->stepFrames_ <= 0.0f) {
+        return -1.0f;
+    }
+    // Position en étapes (flottant) : étape écoulée + fraction dans l'étape.
+    float fraction = (engine->stepFrames_ - engine->framesToNextStep_) / engine->stepFrames_;
+    fraction = std::min(1.0f, std::max(0.0f, fraction));
+    const int step = engine->currentStepUi_ >= 0 ? engine->currentStepUi_ : 0;
+    return step + fraction;
 }

@@ -39,7 +39,7 @@ class AudioEngine(sampleRate: Int) {
             nativeSetInstrumentParams(
                 handle, instrument.id, instrument.volume,
                 instrument.panL, instrument.panR, instrument.gain,
-                instrument.isMuted, instrument.applyVelocity,
+                instrument.isMuted, false, instrument.applyVelocity,
             )
             for (layer in instrument.layers) {
                 val file = File(kitDir, layer.filename)
@@ -61,13 +61,74 @@ class AudioEngine(sampleRate: Int) {
         panR: Float,
         gain: Float,
         muted: Boolean,
+        soloed: Boolean,
         applyVelocity: Boolean,
     ) = nativeSetInstrumentParams(
-        handle, instrumentId, volume, panL, panR, gain, muted, applyVelocity
+        handle, instrumentId, volume, panL, panR, gain, muted, soloed, applyVelocity
     )
+
+    /** Bouton S/M de la piste maître : sommation stéréo vers mono. */
+    fun setMonoOutput(mono: Boolean) = nativeSetMonoOutput(handle, mono)
 
     fun trigger(instrumentId: Int, velocity: Float) =
         nativeTrigger(handle, instrumentId, velocity.coerceIn(0f, 1f))
+
+    // --- Transport du séquenceur ---
+
+    fun setTempo(bpm: Float) = nativeSetTempo(handle, bpm)
+
+    fun clearPattern() = nativeClearPattern(handle)
+
+    fun setPatternLength(totalSteps: Int) = nativeSetPatternLength(handle, totalSteps)
+
+    /** velocity <= 0 supprime la note de l'étape. */
+    fun setStepNote(step: Int, instrumentId: Int, velocity: Float) =
+        nativeSetStepNote(handle, step, instrumentId, velocity)
+
+    // --- Bascule de pattern en fin de boucle ---
+    // Le pattern en attente est uploadé dans un buffer séparé puis appliqué
+    // par le callback audio quand la boucle courante se termine.
+
+    fun clearPendingPattern() = nativeClearPendingPattern(handle)
+
+    fun setPendingPatternLength(totalSteps: Int) = nativeSetPendingPatternLength(handle, totalSteps)
+
+    fun setPendingStepNote(step: Int, instrumentId: Int, velocity: Float) =
+        nativeSetPendingStepNote(handle, step, instrumentId, velocity)
+
+    /** Le pattern en attente sera appliqué à la prochaine boucle. */
+    fun commitPendingPattern() = nativeCommitPendingPattern(handle)
+
+    /** Abandonne la bascule en attente (upload immédiat à la place). */
+    fun cancelPendingPattern() = nativeCancelPendingPattern(handle)
+
+    /** Vrai tant que la bascule en fin de boucle n'a pas encore eu lieu. */
+    fun hasPendingPattern(): Boolean = nativeHasPendingPattern(handle)
+
+    // --- Métronome ---
+    // Clic synthétisé dans le moteur (aucun sample à charger), accentué sur le
+    // premier temps de chaque mesure et actif uniquement pendant la lecture.
+    // La durée d'un temps dépend de la signature (numerator/denominator).
+
+    fun setMetronome(enabled: Boolean) = nativeSetMetronome(handle, enabled)
+
+    fun setMetronomeSignature(numerator: Int, denominator: Int) =
+        nativeSetMetronomeSignature(handle, numerator, denominator)
+
+    fun startSequencer() = nativeStartSequencer(handle)
+
+    /** Suspend la lecture en conservant la position ; startSequencer() reprend. */
+    fun pauseSequencer() = nativePauseSequencer(handle)
+
+    fun stopSequencer() = nativeStopSequencer(handle)
+
+    fun isSequencerPlaying(): Boolean = nativeIsSequencerPlaying(handle)
+
+    /** Étape en cours de lecture (ou de pause), ou -1 si arrêté. */
+    fun currentStep(): Int = nativeGetCurrentStep(handle)
+
+    /** Position de lecture en étapes (flottant), ou -1 si arrêté. Pour la quantization. */
+    fun transportPositionSteps(): Float = nativeGetTransportPosition(handle)
 
     private external fun nativeCreate(sampleRate: Int): Long
     private external fun nativeDestroy(handle: Long)
@@ -91,9 +152,29 @@ class AudioEngine(sampleRate: Int) {
         panR: Float,
         gain: Float,
         muted: Boolean,
+        soloed: Boolean,
         applyVelocity: Boolean,
     )
+    private external fun nativeSetMonoOutput(handle: Long, mono: Boolean)
     private external fun nativeTrigger(handle: Long, instrumentId: Int, velocity: Float)
+    private external fun nativeSetTempo(handle: Long, bpm: Float)
+    private external fun nativeClearPattern(handle: Long)
+    private external fun nativeSetPatternLength(handle: Long, totalSteps: Int)
+    private external fun nativeSetStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
+    private external fun nativeClearPendingPattern(handle: Long)
+    private external fun nativeSetPendingPatternLength(handle: Long, totalSteps: Int)
+    private external fun nativeSetPendingStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
+    private external fun nativeCommitPendingPattern(handle: Long)
+    private external fun nativeCancelPendingPattern(handle: Long)
+    private external fun nativeHasPendingPattern(handle: Long): Boolean
+    private external fun nativeSetMetronome(handle: Long, enabled: Boolean)
+    private external fun nativeSetMetronomeSignature(handle: Long, numerator: Int, denominator: Int)
+    private external fun nativeStartSequencer(handle: Long)
+    private external fun nativePauseSequencer(handle: Long)
+    private external fun nativeStopSequencer(handle: Long)
+    private external fun nativeIsSequencerPlaying(handle: Long): Boolean
+    private external fun nativeGetCurrentStep(handle: Long): Int
+    private external fun nativeGetTransportPosition(handle: Long): Float
 
     companion object {
         const val MAX_INSTRUMENTS = 32
