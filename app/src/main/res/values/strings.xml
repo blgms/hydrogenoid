@@ -43,6 +43,8 @@
     <string name="signature_bars_label">mesures</string>
     <string name="bpm_default">120 BPM</string>
     <string name="sequencer_tempo_format">%1$d BPM</string>
+    <string name="metronome_on">Métronome activé (appui long sur le tempo pour couper)</string>
+    <string name="metronome_off">Métronome coupé</string>
 
     <!-- Boîtes de dialogue -->
     <string name="bpm_dialog_title">Tempo</string>

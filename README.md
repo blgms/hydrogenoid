@@ -77,6 +77,20 @@ Lots à venir :
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
 
+## Correctifs 0.5.4
+
+- **Bouton Lecture à deux états** (comme record) : filigrane jaune à l'arrêt
+  (`bg_button_play_idle`), fond jaune clair en lecture (`bg_button_play`,
+  glyphe noir) ; la pause est traitée comme « arrêté ».
+- **Métronome sur appui long du bouton de tempo** : clic synthétisé dans le
+  moteur natif (sinusoïde à décroissance exponentielle, aucun sample à charger),
+  **accentué sur le premier temps de chaque mesure**. Calé sur le transport
+  pendant la lecture (sample-accurate), **libre quand le transport est arrêté
+  ou en pause** pour régler le tempo sans lancer de pattern. La durée d'un
+  temps suit la signature (16/denominator étapes par temps, numerator temps
+  par mesure) et le BPM courant. Bouton BPM sur fond vert tant que le
+  métronome est actif, Toast de confirmation à chaque bascule.
+
 ## Correctifs 0.5.3
 
 - **Inscriptions enfin visibles** (◀ ▶ ✕, S/M, COMP/SAT/REV) : cause racine

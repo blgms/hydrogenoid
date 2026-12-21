@@ -2,6 +2,7 @@ package org.hydrogenoid.app
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -77,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab = TAB_PATTERN
     private var stateRestored = false
     private var patternSwitchPending = false
+    private var metronomeEnabled = false
     private var currentPatternIndex = 0
     private var transportState = TransportState.STOPPED
     private var currentBpm = DEFAULT_BPM
@@ -229,6 +231,7 @@ class MainActivity : AppCompatActivity() {
 
         updateTransportButtons()
         updateRecordButton()
+        updateMetronomeButton()
         updatePatternBar()
         showTab(currentTab)
         applyFullscreenForOrientation()
@@ -293,10 +296,6 @@ class MainActivity : AppCompatActivity() {
             R.id.buttonClearPattern, R.id.buttonSignature, R.id.buttonBpm,
         ).forEach { id -> findViewById<Button>(id).backgroundTintList = null }
 
-        // Lecture sur fond jaune, glyphe noir.
-        buttonPlay.background = AppCompatResources.getDrawable(this, R.drawable.bg_button_play)
-        buttonPlay.setTextColor(android.graphics.Color.BLACK)
-
         buttonPlay.setOnClickListener { onPlayClicked() }
         buttonPause.setOnClickListener { onPauseClicked() }
         buttonStop.setOnClickListener { onStopClicked() }
@@ -315,6 +314,31 @@ class MainActivity : AppCompatActivity() {
         buttonPatternName.setOnClickListener { showPatternListDialog() }
         buttonSignature.setOnClickListener { showSignatureDialog() }
         buttonBpm.setOnClickListener { showBpmDialog() }
+        buttonBpm.setOnLongClickListener {
+            toggleMetronome()
+            true
+        }
+    }
+
+    // --- Métronome (appui long sur le bouton de tempo) ---
+
+    private fun toggleMetronome() {
+        metronomeEnabled = !metronomeEnabled
+        audioEngine.setMetronome(metronomeEnabled)
+        updateMetronomeButton()
+        Toast.makeText(
+            this,
+            if (metronomeEnabled) R.string.metronome_on else R.string.metronome_off,
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun updateMetronomeButton() {
+        buttonBpm.backgroundTintList = null
+        buttonBpm.background = AppCompatResources.getDrawable(
+            this,
+            if (metronomeEnabled) R.drawable.bg_button_metronome else R.drawable.bg_button_rounded,
+        )
     }
 
     private fun onPlayClicked() {
@@ -368,6 +392,20 @@ class MainActivity : AppCompatActivity() {
         buttonPlay.isEnabled = transportState != TransportState.PLAYING
         buttonPause.isEnabled = transportState == TransportState.PLAYING
         buttonStop.isEnabled = transportState != TransportState.STOPPED
+        // Lecture : filigrane jaune à l'arrêt, fond jaune clair en lecture
+        // (même logique que le bouton d'enregistrement).
+        buttonPlay.backgroundTintList = null
+        buttonPlay.background = AppCompatResources.getDrawable(
+            this,
+            if (transportState == TransportState.PLAYING) {
+                R.drawable.bg_button_play
+            } else {
+                R.drawable.bg_button_play_idle
+            },
+        )
+        buttonPlay.setTextColor(
+            if (transportState == TransportState.PLAYING) Color.BLACK else Color.WHITE,
+        )
     }
 
     private fun updateRecordButton() {
@@ -455,6 +493,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePatternBar() {
         val pattern = patterns[currentPatternIndex]
+        audioEngine.setMetronomeSignature(pattern.numerator, pattern.denominator)
         buttonPatternName.text = getString(R.string.pattern_name_format, currentPatternIndex + 1)
         buttonSignature.text = getString(
             R.string.signature_format, pattern.numerator, pattern.denominator,

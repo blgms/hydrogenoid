@@ -184,6 +184,29 @@ class Engine : public oboe::AudioStreamCallback {
 public:
     explicit Engine(int32_t sampleRate) : sampleRate_(sampleRate) {
         stepFrames_ = computeStepFrames(bpm_);
+        clickAccent_ = synthesizeClick(2000.0f, 0.030f, 0.9f);
+        clickNormal_ = synthesizeClick(1200.0f, 0.020f, 0.6f);
+    }
+
+    // Clic de métronome : sinusoïde à décroissance exponentielle, généré une
+    // fois pour toutes (aucun sample à charger depuis un fichier).
+    std::vector<float> synthesizeClick(float frequency, float durationSeconds,
+                                       float amplitude) const {
+        constexpr float kPi = 3.14159265358979f;
+        const int32_t n = (int32_t) (sampleRate_ * durationSeconds);
+        std::vector<float> out(n);
+        for (int32_t i = 0; i < n; i++) {
+            const float t = (float) i / (float) sampleRate_;
+            out[i] = amplitude * std::sin(2.0f * kPi * frequency * t) * std::exp(-t * 90.0f);
+        }
+        return out;
+    }
+
+    void startClickLocked(bool accent) {
+        const std::vector<float>& click = accent ? clickAccent_ : clickNormal_;
+        metroData_ = click.data();
+        metroFrameCount_ = (int32_t) click.size();
+        metroPosition_ = 0.0f;
     }
 
     ~Engine() override { stop(); }
@@ -281,6 +304,10 @@ public:
             // Transport : déclenchement des notes à la frame près.
             if (playing_ && totalSteps_ > 0) {
                 if (framesToNextStep_ <= 0.0f) {
+                    if (metronomeEnabled_ && currentStep_ % metronomeBeatSteps_ == 0) {
+                        // Clic calé sur le transport, accentué sur le 1er temps.
+                        startClickLocked(currentStep_ % metronomeMeasureSteps_ == 0);
+                    }
                     fireStepLocked(currentStep_);
                     currentStepUi_ = currentStep_;
                     currentStep_ = (currentStep_ + 1) % totalSteps_;
@@ -293,6 +320,15 @@ public:
                     framesToNextStep_ += stepFrames_;
                 }
                 framesToNextStep_ -= 1.0f;
+            } else if (metronomeEnabled_) {
+                // Métronome libre (transport arrêté ou en pause) : un clic par
+                // temps, accent sur le premier temps de chaque mesure.
+                metroFreeFrames_ -= 1.0f;
+                if (metroFreeFrames_ <= 0.0f) {
+                    startClickLocked(metroFreeBeat_ == 0);
+                    metroFreeBeat_ = (metroFreeBeat_ + 1) % metronomeNumerator_;
+                    metroFreeFrames_ += stepFrames_ * metronomeBeatSteps_;
+                }
             }
 
             float left = 0.0f;
@@ -307,6 +343,16 @@ public:
                 left += s * voice.leftGain;
                 right += s * voice.rightGain;
                 voice.position += 1.0f;
+            }
+            if (metroData_ != nullptr) {
+                if (metroPosition_ >= metroFrameCount_) {
+                    metroData_ = nullptr;
+                } else {
+                    const float s = metroData_[(int32_t) metroPosition_];
+                    left += s;
+                    right += s;
+                    metroPosition_ += 1.0f;
+                }
             }
             output[2 * f] = std::tanh(left * masterVolume_);
             output[2 * f + 1] = std::tanh(right * masterVolume_);
@@ -344,6 +390,20 @@ public:
     float framesToNextStep_ = 0.0f;
     float stepFrames_ = 0.0f;
     float bpm_ = 120.0f;
+
+    // Métronome (protégé par mutex_). Une étape = une double-croche, donc un
+    // temps vaut 16/denominator étapes et une mesure numerator × ce nombre.
+    bool metronomeEnabled_ = false;
+    int metronomeBeatSteps_ = 4;
+    int metronomeMeasureSteps_ = 16;
+    int metronomeNumerator_ = 4;
+    std::vector<float> clickAccent_;
+    std::vector<float> clickNormal_;
+    const float* metroData_ = nullptr;
+    int32_t metroFrameCount_ = 0;
+    float metroPosition_ = 0.0f;
+    float metroFreeFrames_ = 0.0f;
+    int metroFreeBeat_ = 0;
 };
 
 Engine* fromHandle(jlong handle) {
@@ -583,6 +643,32 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeHasPendingPattern(JNIEnv*, jcla
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     return engine->hasPendingPattern_ ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronome(JNIEnv*, jclass, jlong handle,
+                                                              jboolean enabled) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->metronomeEnabled_ = enabled == JNI_TRUE;
+    // Réinitialise le métronome libre : premier clic accentué immédiat.
+    engine->metroFreeBeat_ = 0;
+    engine->metroFreeFrames_ = 0.0f;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronomeSignature(JNIEnv*, jclass, jlong handle,
+                                                                       jint numerator,
+                                                                       jint denominator) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    // Une étape = une double-croche : un temps vaut 16/denominator étapes.
+    const int beatSteps = denominator > 0 ? 16 / denominator : 4;
+    engine->metronomeBeatSteps_ = std::max(1, beatSteps);
+    engine->metronomeNumerator_ = std::max(1, (int) numerator);
+    engine->metronomeMeasureSteps_ = engine->metronomeNumerator_ * engine->metronomeBeatSteps_;
+    engine->metroFreeBeat_ = 0;
+    engine->metroFreeFrames_ = 0.0f;
 }
 
 extern "C" JNIEXPORT void JNICALL

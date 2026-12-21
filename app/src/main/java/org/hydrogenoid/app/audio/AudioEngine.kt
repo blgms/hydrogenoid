@@ -105,6 +105,16 @@ class AudioEngine(sampleRate: Int) {
     /** Vrai tant que la bascule en fin de boucle n'a pas encore eu lieu. */
     fun hasPendingPattern(): Boolean = nativeHasPendingPattern(handle)
 
+    // --- Métronome ---
+    // Clic synthétisé dans le moteur (aucun sample à charger), accentué sur le
+    // premier temps de chaque mesure. Calé sur le transport en lecture, libre
+    // sinon. La durée d'un temps dépend de la signature (numerator/denominator).
+
+    fun setMetronome(enabled: Boolean) = nativeSetMetronome(handle, enabled)
+
+    fun setMetronomeSignature(numerator: Int, denominator: Int) =
+        nativeSetMetronomeSignature(handle, numerator, denominator)
+
     fun startSequencer() = nativeStartSequencer(handle)
 
     /** Suspend la lecture en conservant la position ; startSequencer() reprend. */
@@ -157,6 +167,8 @@ class AudioEngine(sampleRate: Int) {
     private external fun nativeCommitPendingPattern(handle: Long)
     private external fun nativeCancelPendingPattern(handle: Long)
     private external fun nativeHasPendingPattern(handle: Long): Boolean
+    private external fun nativeSetMetronome(handle: Long, enabled: Boolean)
+    private external fun nativeSetMetronomeSignature(handle: Long, numerator: Int, denominator: Int)
     private external fun nativeStartSequencer(handle: Long)
     private external fun nativePauseSequencer(handle: Long)
     private external fun nativeStopSequencer(handle: Long)
