@@ -175,7 +175,7 @@ private:
     void scheduleNotes(int frames);
     void queueNotesAtTick(long long absTick);
     void queuePatternNotes(const SongPattern& pattern, int localTick, long long absTick,
-                           long long baseFrame);
+                           long long baseFrame, float velocityFactor = 1.0f);
     void insertPending(const PendingNote& n);
     void startDueNotes(int frames);
     void startNote(const PendingNote& n, int offset);

@@ -963,7 +963,8 @@ void Engine::insertPending(const PendingNote& n) {
     ++noteQueueSize_;
 }
 
-void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long absTick, long long baseFrame) {
+void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long absTick, long long baseFrame,
+                               float velocityFactor) {
     if (local < 0 || local >= pattern.length) return;
     const int begin = pattern.firstNoteAtTick[local];
     const int end = pattern.firstNoteAtTick[local + 1];
@@ -986,7 +987,8 @@ void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long 
         PendingNote n;
         n.frame = std::max(frame_, baseFrame + static_cast<long long>(std::llround(delay)));
         n.instrument = sn.instrument;
-        n.velocity = clampv(velocity, 0.0f, 1.0f);
+        // Hydrogen: humanized velocity clamped, then the song's velocity automation, clamped again.
+        n.velocity = clampv(clampv(velocity, 0.0f, 1.0f) * velocityFactor, 0.0f, 1.0f);
         n.pan = sn.pan;
         n.pitch = sn.pitch;
         n.probability = sn.probability;
@@ -1016,9 +1018,12 @@ void Engine::queueNotesAtTick(long long absTick) {
         const SongColumn& col = song_->columns[c];
         const int local = static_cast<int>(st - col.startTick);
         if (local % kTicksPerQuarter == 0) queueClick(local == 0);
+        // Velocity automation: column + fraction of the column already played (Hydrogen 1.2).
+        const float automation = song_->velocityFactorAt(
+            static_cast<float>(c) + static_cast<float>(local) / static_cast<float>(std::max(1, col.length)));
         for (int p : col.patterns) {
             if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
-                queuePatternNotes(song_->patterns[p], local, absTick, baseFrame);
+                queuePatternNotes(song_->patterns[p], local, absTick, baseFrame, automation);
             }
         }
         return;
@@ -1506,47 +1511,108 @@ int Engine::renderToFile(const RenderOptions& o) {
 
     float outL[kMaxBlock], outR[kMaxBlock];
     const long long tailMax = static_cast<long long>(std::max(0.0f, o.tailSeconds) * o.sampleRate);
-    long long tailDone = 0;
-    bool inTail = false;
+    // Frames of music: the transport stops exactly there; what follows is the tail.
+    const long long songEnd = std::llround(offline->framesBetween(offline->tick_, static_cast<double>(endTick)));
+
+    // End of the render like Hydrogen 1.2 (DiskWriterDriver), so that exports match
+    // Hydrogen's to the frame: the last column is rendered in buffers of 1024 frames
+    // counted from its start, each column lasting (int)(float tick size × ticks).
+    // Before each buffer past the end of the column, rendering stops when no note
+    // sounds any more; from the buffer holding that end on, exactly silent frames
+    // are counted (never reset, like Hydrogen) and rendering stops at the 200th.
+    // The tail setting stays an upper limit. With a reverb (not in Hydrogen), the
+    // previous rule applies: the reverb rings out.
+    bool anyReverb = false;
+    for (const auto& ki : kitCopy->instruments) anyReverb = anyReverb || ki.reverb.enabled;
+    const bool hydrogenEnd = !anyReverb && tailMax > 0;
+    long long h2LastStart = 0;
+    long long h2LastLength = 0;
+    {
+        auto columnFrames = [&](int lengthTicks, float bpm) {
+            const float tickSize = static_cast<float>(static_cast<double>(o.sampleRate) * 60.0 /
+                                                      static_cast<double>(std::max(1.0f, bpm)) / 48.0);
+            return static_cast<long long>(tickSize * static_cast<float>(lengthTicks));
+        };
+        long long total = 0;
+        if (o.mode == PlaybackMode::Song) {
+            for (int rep = 0; rep < loops; ++rep) {
+                for (const auto& col : song->columns) {
+                    const long long startTick = col.startTick + static_cast<long long>(rep) * song->lengthTicks;
+                    h2LastLength = columnFrames(col.length, offline->tempoAtTick(static_cast<double>(startTick)));
+                    total += h2LastLength;
+                }
+            }
+        } else {
+            const int cycle = static_cast<int>(endTick / loops);
+            for (int rep = 0; rep < loops; ++rep) {
+                h2LastLength = columnFrames(cycle, offline->bpm_);
+                total += h2LastLength;
+            }
+        }
+        h2LastStart = total - h2LastLength;
+    }
+    constexpr int kH2Buffer = 1024;
+    constexpr int kH2SilentFrames = 200;
+    int silentFrames = 0;
+
+    long long written = 0;
+    bool transportStopped = false;
     for (;;) {
         if (renderCancel_.load()) {
             master.close();
             H2_LOGW("export", "Rendu annulé");
             return -2;
         }
-        int writeFrames = kMaxBlock;
-        if (!inTail) {
-            const double framesToEnd = offline->framesBetween(offline->tick_, static_cast<double>(endTick));
-            if (framesToEnd <= kMaxBlock) {
-                writeFrames = std::max(0, static_cast<int>(std::llround(framesToEnd)));
-                inTail = true;
+        long long chunk = kMaxBlock;
+        if (written < songEnd) chunk = std::min(chunk, songEnd - written);
+        if (hydrogenEnd) {
+            const long long rel = written - h2LastStart;
+            chunk = std::min(chunk, rel >= 0 ? kH2Buffer - rel % kH2Buffer : -rel);
+        }
+        if (written >= songEnd) {
+            if (!transportStopped) {
+                offline->stopTransportInternal(false);
+                transportStopped = true;
             }
-            renderProgress_.store(static_cast<float>(clampv(offline->tick_ / static_cast<double>(endTick), 0.0, 1.0)) * 0.97f);
+            if (tailMax == 0 || written - songEnd >= tailMax) break;
+            bool sounding = false;
+            for (const auto& v : offline->voices_) sounding = sounding || v.active;
+            if (hydrogenEnd) {
+                const long long rel = written - h2LastStart;
+                if (rel >= h2LastLength && rel % kH2Buffer == 0 && !sounding) break;
+            } else {
+                bool ringing = sounding;
+                for (int i = 0; i < kitSize; ++i) ringing = ringing || (offline->revParams_[i].enabled && offline->reverbTail_[i] > 0);
+                if (!ringing) break;
+            }
+            chunk = std::min(chunk, songEnd + tailMax - written);
+        } else {
+            renderProgress_.store(static_cast<float>(written) / static_cast<float>(std::max(1LL, songEnd)) * 0.97f);
         }
-        offline->processPlanar(outL, outR, kMaxBlock);
-        int frames = kMaxBlock;
-        if (inTail && writeFrames < kMaxBlock && tailDone == 0) {
-            // The end of the song falls inside this block: everything after it is tail.
-            offline->stopTransportInternal(false);
-            if (tailMax == 0) frames = writeFrames;
-            tailDone = kMaxBlock - writeFrames;
-        } else if (inTail) {
-            if (offline->playing_) offline->stopTransportInternal(false);
-            tailDone += kMaxBlock;
-        }
-        if (frames > 0) {
-            master.write(outL, outR, frames);
-            for (int i = 0; i < static_cast<int>(stems.size()); ++i) {
-                stems[i]->write(stemL.data() + static_cast<size_t>(i) * kMaxBlock,
-                                stemR.data() + static_cast<size_t>(i) * kMaxBlock, frames);
+        const int n = static_cast<int>(std::max(1LL, chunk));
+        offline->processPlanar(outL, outR, n);
+        int frames = n;
+        bool silenceReached = false;
+        if (hydrogenEnd) {
+            const long long rel = written - h2LastStart;
+            if (rel >= 0 && h2LastLength - (rel - rel % kH2Buffer) < kH2Buffer) {
+                for (int i = 0; i < n; ++i) {
+                    if (outL[i] == 0.0f && outR[i] == 0.0f) ++silentFrames;
+                    if (silentFrames == kH2SilentFrames) {
+                        frames = i + 1;
+                        silenceReached = true;
+                        break;
+                    }
+                }
             }
         }
-        if (inTail) {
-            bool ringing = false;
-            for (const auto& v : offline->voices_) ringing = ringing || v.active;
-            for (int i = 0; i < kitSize; ++i) ringing = ringing || (offline->revParams_[i].enabled && offline->reverbTail_[i] > 0);
-            if (tailMax == 0 || tailDone >= tailMax || !ringing) break;
+        master.write(outL, outR, frames);
+        for (int i = 0; i < static_cast<int>(stems.size()); ++i) {
+            stems[i]->write(stemL.data() + static_cast<size_t>(i) * kMaxBlock,
+                            stemR.data() + static_cast<size_t>(i) * kMaxBlock, frames);
         }
+        written += frames;
+        if (silenceReached) break;
     }
     bool ok = master.close();
     for (auto& w : stems) ok = w->close() && ok;

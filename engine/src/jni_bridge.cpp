@@ -3,6 +3,8 @@
 // Copyright (C) 2026 Hydrogenoid contributors. GPL-2.0-or-later.
 #include <jni.h>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 #include <vector>
@@ -162,7 +164,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 6; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 7; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -340,6 +342,17 @@ JNI_FN(jint, nSongAddPattern)(JNIEnv* env, jclass, jlong builder, jint length, j
     }
     b->song->patterns.push_back(std::move(p));
     return static_cast<jint>(b->song->patterns.size() - 1);
+}
+
+JNI_FN(void, nSongSetVelocityAutomation)(JNIEnv* env, jclass, jlong builder, jfloatArray xs, jfloatArray ys) {
+    auto* b = reinterpret_cast<SongBuilder*>(builder);
+    const auto x = floats(env, xs);
+    const auto y = floats(env, ys);
+    std::vector<std::pair<float, float>> points;
+    for (size_t k = 0; k < std::min(x.size(), y.size()); ++k) {
+        if (std::isfinite(x[k]) && std::isfinite(y[k])) points.emplace_back(x[k], y[k]);
+    }
+    b->song->setVelocityAutomation(points);
 }
 
 JNI_FN(void, nSongAddColumn)(JNIEnv* env, jclass, jlong builder, jintArray patterns, jfloat bpm) {

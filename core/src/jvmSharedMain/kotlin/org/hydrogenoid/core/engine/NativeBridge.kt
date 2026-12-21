@@ -35,6 +35,8 @@ object NativeBridge {
         velocities: FloatArray, pans: FloatArray, leadLags: FloatArray, pitches: FloatArray,
         probabilities: FloatArray, lengths: IntArray, noteOffs: BooleanArray,
     ): Int
+    /** Automation de vélocité du mode chanson : x = colonne + position dans la colonne, y = facteur. */
+    @JvmStatic external fun nSongSetVelocityAutomation(builder: Long, xs: FloatArray, ys: FloatArray)
     @JvmStatic external fun nSongAddColumn(builder: Long, patterns: IntArray, bpm: Float)
     @JvmStatic external fun nSongCommit(handle: Long, builder: Long)
     @JvmStatic external fun nSongDiscard(builder: Long)

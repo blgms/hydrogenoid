@@ -37,7 +37,7 @@ attente de version.
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#13](https://github.com/totorock-91/hydrogenoid/issues/13) | Éditeur d'échantillons (bornes, boucles, enveloppes) | gros | à faire |
-| [#14](https://github.com/totorock-91/hydrogenoid/issues/14) | Automation de vélocité du mode chanson | moyen | à faire |
+| [#14](https://github.com/totorock-91/hydrogenoid/issues/14) | Automation de vélocité du mode chanson | moyen | fait (PR #21 du fork) |
 | [#15](https://github.com/totorock-91/hydrogenoid/issues/15) | Découper `AppController` en modules | moyen | à faire |
 
 ## 5. Outillage et qualité
@@ -47,6 +47,7 @@ attente de version.
 | [#16](https://github.com/totorock-91/hydrogenoid/issues/16) | Mettre à jour les actions GitHub obsolètes | petit | fait (PR #21 du fork) |
 | [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | à faire |
 | [#18](https://github.com/totorock-91/hydrogenoid/issues/18) | Sanitizers (ASan, TSan) et fuzzing des lecteurs de fichiers | moyen | à faire |
+| [#22](https://github.com/totorock-91/hydrogenoid/issues/22) | Conformité au test fonctionnel `test_adsr` d'Hydrogen (attaque, relâchement, couches) | moyen | à faire |
 
 ## 6. Avec blgms
 

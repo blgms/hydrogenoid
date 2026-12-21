@@ -424,6 +424,59 @@ static void testCountIn() {
     CHECK(rest < 1e-6f && !e.transport().playing, "stop cancels the count-in (peak %f)", rest);
 }
 
+// Automation de vélocité du mode chanson : mêmes cas que AutomationPathTest d'Hydrogen,
+// puis rendu (note au début de la colonne 0 et au milieu de la colonne 1).
+static void testVelocityAutomation() {
+    Song s;
+    CHECK(s.velocityFactorAt(0.0f) == 1.0f && s.velocityFactorAt(7.0f) == 1.0f, "no point: default 1");
+    s.setVelocityAutomation({{1.0f, 0.5f}});
+    CHECK(std::fabs(s.velocityFactorAt(1.0f) - 0.5f) < 1e-6f, "value of an anchor point");
+    s.setVelocityAutomation({{1.0f, 0.5f}, {2.0f, 0.7f}});
+    CHECK(std::fabs(s.velocityFactorAt(0.0f) - 0.5f) < 1e-6f, "before the first point: first value");
+    s.setVelocityAutomation({{1.0f, 0.4f}, {2.0f, 0.6f}});
+    CHECK(std::fabs(s.velocityFactorAt(3.0f) - 0.6f) < 1e-6f, "after the last point: last value");
+    s.setVelocityAutomation({{2.0f, 0.4f}, {1.0f, 0.9f}, {1.0f, 0.2f}});   // désordre, x répété : le dernier gagne
+    CHECK(s.velocityAutomation.size() == 2, "one point per x (%zu)", s.velocityAutomation.size());
+    CHECK(std::fabs(s.velocityFactorAt(1.5f) - 0.3f) < 1e-6f, "midpoint value %f", s.velocityFactorAt(1.5f));
+
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    auto song = std::make_shared<Song>();
+    song->bpm = 120.0f;
+    SongPattern a;
+    a.length = 192;
+    a.notes.push_back(note(0, 0, 0.8f));
+    a.notes.push_back(note(96, 0, 0.8f));
+    song->patterns = {a};
+    SongColumn c0, c1;
+    c0.patterns = {0};
+    c1.patterns = {0};
+    song->columns = {c0, c1};
+    // De 0,25 (x = 0) à 1,5 (x = 1,5) : facteurs 0,25 ; 0,667 ; 1,083 ; 1,5 pour les notes à x = 0 ; 0,5 ; 1 ; 1,5.
+    song->setVelocityAutomation({{0.0f, 0.25f}, {1.5f, 1.5f}});
+    e.commitKit(kit);
+    e.commitSong(song);
+    e.setMaster(1.0f, false);
+    e.setMode(PlaybackMode::Song);
+    e.play();
+    const auto x = render(e, 192000 + 100);
+    // 120 BPM : 500 trames par tick ; notes à 0, 48000, 96000, 144000. La dernière (0,8 × 1,5) est plafonnée à 1.
+    const float factors[] = {0.25f, 0.25f + 1.25f / 3.0f, 0.25f + 2.5f / 3.0f, 1.5f};
+    for (int k = 0; k < 4; ++k) {
+        const float expected = std::min(1.0f, 0.8f * factors[k]);
+        const float got = std::fabs(x[k * 48000]);
+        const float base = std::fabs(x[0]) / std::min(1.0f, 0.8f * factors[0]);   // gain de la vélocité 1
+        CHECK(std::fabs(got - base * expected) < 1e-3f * base, "note %d: %f, expected %f", k, got / base, expected);
+    }
+    // Mode pattern : pas d'automation (comme Hydrogen).
+    Engine p(kRate);
+    setupPatternMode(p, kit, a, 120.0f);
+    p.play();
+    const auto y = render(p, 100);
+    CHECK(std::fabs(std::fabs(y[0]) - std::fabs(x[0]) / 0.25f) < 1e-3f, "pattern mode ignores the automation");
+}
+
 // Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
 static void testNoDenormals() {
     volatile float tiny = 1.0e-39f;   // dénormal
@@ -551,6 +604,7 @@ int main(int argc, char** argv) {
     testInt16Samples(dir);
     testNoDenormals();
     testCountIn();
+    testVelocityAutomation();
     testMidiClockSync();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);

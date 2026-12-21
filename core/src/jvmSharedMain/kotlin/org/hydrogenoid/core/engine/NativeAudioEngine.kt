@@ -85,6 +85,12 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
         NativeBridge.nSongSetGlobals(
             builder, song.bpm, song.swingFactor, song.humanizeTime, song.humanizeVelocity, song.isTimelineActivated,
         )
+        if (song.velocityAutomation.isNotEmpty()) {
+            val points = song.velocityAutomation
+            NativeBridge.nSongSetVelocityAutomation(
+                builder, FloatArray(points.size) { points[it].first }, FloatArray(points.size) { points[it].second },
+            )
+        }
         val idToIndex = HashMap<Int, Int>()
         song.instruments.forEachIndexed { i, inst -> if (!idToIndex.containsKey(inst.id)) idToIndex[inst.id] = i }
         for (p in song.patterns) {

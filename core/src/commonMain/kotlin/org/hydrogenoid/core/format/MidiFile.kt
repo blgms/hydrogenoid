@@ -8,6 +8,7 @@ import org.hydrogenoid.core.model.Song
 import org.hydrogenoid.core.model.TICKS_PER_BAR
 import org.hydrogenoid.core.model.TICKS_PER_QUARTER
 import org.hydrogenoid.core.model.TempoMarker
+import org.hydrogenoid.core.model.VelocityAutomation
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -320,7 +321,12 @@ object MidiSongConverter {
                     val inst = song.instruments.firstOrNull { it.id == n.instrumentId } ?: continue
                     val channel = if (inst.midiOutChannel in 0..15) inst.midiOutChannel else DRUM_CHANNEL
                     val key = (inst.midiOutNote + n.octave * 12 + n.key).coerceIn(0, 127)
-                    val velocity = (n.velocity * 127f).roundToInt().coerceIn(1, 127)
+                    // Comme Hydrogen (SMF.cpp) : 127 × vélocité × automation du mode chanson, tronqué ;
+                    // borné à 127 (Hydrogen écrit alors une valeur invalide, 129 par exemple).
+                    val automation = if (mode == PlaybackMode.SONG) {
+                        VelocityAutomation.valueAt(song.velocityAutomation, columnIndex + n.position.toFloat() / columnLength)
+                    } else 1f
+                    val velocity = (127.0 * n.velocity * automation + 1e-4).toInt().coerceIn(1, 127)
                     val length = (if (n.length > 0) n.length else DEFAULT_NOTE_LENGTH).toLong()
                     val start = (columnStart + n.position) * factor
                     val events = perInstrument.getOrPut(inst.id) {

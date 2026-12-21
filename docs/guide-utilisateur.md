@@ -261,7 +261,11 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
    fichier commence exactement au premier temps et se place au début du morceau.
 
 Sur PC, la même chose en ligne de commande :
-`Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut).
+`Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut ;
+mode chanson comme l'export d'Hydrogen, `--mode pattern` pour le pattern sélectionné).
+
+Le fichier s'arrête au même endroit que l'export d'Hydrogen (dès que plus rien ne sonne) ; la
+traîne réglée est un maximum. Avec une réverb, celle-ci s'éteint entièrement.
 
 ---
 
@@ -285,7 +289,8 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 - Pas encore d'éditeur d'échantillons (bouclage, enveloppes, Rubber Band d'Hydrogen) : ces
   réglages sont conservés dans les fichiers mais pas appliqués.
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
-  piste) ; l'automation de vélocité du mode chanson est conservée mais pas jouée.
+  piste). L'automation de vélocité du mode chanson est jouée et exportée (WAV, MIDI) comme dans
+  Hydrogen, mais pas encore modifiable dans l'interface.
 - Les composants multiples par instrument (Hydrogen 1.x) sont joués ensemble avec leurs volumes ;
   ces volumes ne sont pas encore réglables dans l'interface.
 - DR-101 : ses boutons et potentiomètres (tempo, volume, Start/Stop) n'envoient pas de MIDI ; seuls

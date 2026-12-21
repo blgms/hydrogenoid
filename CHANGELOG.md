@@ -21,7 +21,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
-- Moteur natif : version 6 (décompte, latence et choix de la sortie audio).
+- Moteur natif : version 7 (décompte, latence, choix de la sortie audio, automation de vélocité).
+- **Fin des exports comme dans Hydrogen** : sans réverb, le fichier s'arrête au même endroit que
+  l'export d'Hydrogen (plus rien ne sonne, ou 200 trames de silence complet), la traîne réglée
+  servant de maximum ; avec une réverb, celle-ci s'éteint entièrement comme avant.
+- Ligne de commande : `--render` utilise le mode chanson comme l'export d'Hydrogen (`--mode
+  pattern` pour le pattern sélectionné).
+- Export MIDI : vélocité tronquée comme dans Hydrogen (127 × vélocité), au lieu d'arrondie.
 - Chanson manquant d'échantillons : si son kit est dans les kits en ligne, le message l'indique.
 - CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
   Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
@@ -42,6 +48,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
   pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
   l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.
+- **Automation de vélocité du mode chanson** jouée, exportée en WAV et en MIDI, comme dans
+  Hydrogen 1.2 (courbe par colonne, interpolation linéaire, vélocité bornée). Le test fonctionnel
+  d'Hydrogen passe à l'identique : même nombre de trames et chaque échantillon à ±1 de son rendu
+  de référence (critère d'Hydrogen) ; vélocités MIDI identiques (Hydrogen écrit 129, octet
+  invalide : borné à 127).
 - **Patterns et chansons en ligne** (☰) : la bibliothèque partagée des utilisateurs d'Hydrogen
   (283 patterns, 26 chansons, index du projet Hydrogen sur GitHub). Recherche, patterns du kit
   de la chanson en tête, « Ajouter » (pattern) ou « Ouvrir » (chanson) ; taille et empreinte
