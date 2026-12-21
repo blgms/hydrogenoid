@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.RecyclerView
 import org.hydrogenoid.app.R
 import org.hydrogenoid.app.drumkit.DrumkitInstrument
@@ -111,8 +112,6 @@ class MixerAdapter(private val listener: Listener) : RecyclerView.Adapter<Recycl
             val instrument = instruments[instrumentIndex]
             val state = stateOf(instrumentIndex)
             label.text = instrument.name
-            soloButton.setTextColor(Color.WHITE)
-            muteButton.setTextColor(Color.WHITE)
 
             volume.setRange(0f, 1.5f, 0.05f)
             volume.setValue(ValueSnap.snap(state.volume, 0f, 1.5f, 0.05f))
@@ -142,12 +141,21 @@ class MixerAdapter(private val listener: Listener) : RecyclerView.Adapter<Recycl
 
         private fun updateToggleButtons(instrumentIndex: Int) {
             val state = stateOf(instrumentIndex)
-            soloButton.backgroundTintList = ColorStateList.valueOf(
-                if (state.soloed) COLOR_ACCENT else COLOR_INACTIVE,
+            val context = itemView.context
+            // Solo sur fond jaune, mute sur fond rouge (discret au repos,
+            // franc une fois engagé), comme le bouton d'enregistrement.
+            soloButton.backgroundTintList = null
+            soloButton.background = AppCompatResources.getDrawable(
+                context,
+                if (state.soloed) R.drawable.bg_button_solo_active else R.drawable.bg_button_solo_idle,
             )
-            muteButton.backgroundTintList = ColorStateList.valueOf(
-                if (state.muted) COLOR_ACCENT else COLOR_INACTIVE,
+            soloButton.setTextColor(if (state.soloed) Color.BLACK else Color.WHITE)
+            muteButton.backgroundTintList = null
+            muteButton.background = AppCompatResources.getDrawable(
+                context,
+                if (state.muted) R.drawable.bg_button_mute_active else R.drawable.bg_button_mute_idle,
             )
+            muteButton.setTextColor(Color.WHITE)
         }
     }
 

@@ -19,7 +19,8 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_play"
-            android:text="@string/transport_play" />
+            android:text="@string/transport_play"
+            android:textSize="20sp" />
 
         <Button
             android:id="@+id/buttonPause"
@@ -28,7 +29,8 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_pause"
-            android:text="@string/transport_pause" />
+            android:text="@string/transport_pause"
+            android:textSize="11sp" />
 
         <Button
             android:id="@+id/buttonStop"
@@ -37,7 +39,8 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_stop"
-            android:text="@string/transport_stop" />
+            android:text="@string/transport_stop"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/buttonRecord"
@@ -46,7 +49,8 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_record"
-            android:text="@string/transport_record" />
+            android:text="@string/transport_record"
+            android:textSize="26sp" />
     </LinearLayout>
 
     <LinearLayout

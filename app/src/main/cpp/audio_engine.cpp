@@ -284,6 +284,12 @@ public:
                     fireStepLocked(currentStep_);
                     currentStepUi_ = currentStep_;
                     currentStep_ = (currentStep_ + 1) % totalSteps_;
+                    if (currentStep_ == 0 && hasPendingPattern_) {
+                        // Fin de boucle : le pattern en attente devient actif.
+                        memcpy(steps_, pendingSteps_, sizeof(steps_));
+                        totalSteps_ = pendingTotalSteps_;
+                        hasPendingPattern_ = false;
+                    }
                     framesToNextStep_ += stepFrames_;
                 }
                 framesToNextStep_ -= 1.0f;
@@ -327,6 +333,10 @@ public:
     // Transport du séquenceur (protégé par mutex_).
     Step steps_[kMaxSteps];
     int totalSteps_ = 0;
+    // Pattern en attente de bascule, appliqué à la prochaine boucle.
+    Step pendingSteps_[kMaxSteps];
+    int pendingTotalSteps_ = 0;
+    bool hasPendingPattern_ = false;
     bool playing_ = false;
     bool paused_ = false;
     int currentStep_ = 0;
@@ -507,6 +517,75 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetStepNote(JNIEnv*, jclass, jl
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    for (auto& step : engine->pendingSteps_) step.count = 0;
+    engine->pendingTotalSteps_ = 0;
+    engine->hasPendingPattern_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPendingPatternLength(JNIEnv*, jclass, jlong handle,
+                                                                         jint totalSteps) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->pendingTotalSteps_ = std::min(kMaxSteps, std::max(0, (int) totalSteps));
+    engine->hasPendingPattern_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetPendingStepNote(JNIEnv*, jclass, jlong handle,
+                                                                    jint step, jint instrumentId,
+                                                                    jfloat velocity) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (step < 0 || step >= engine->pendingTotalSteps_ || step >= kMaxSteps) return;
+    if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+    Step& s = engine->pendingSteps_[step];
+    int index = -1;
+    for (int i = 0; i < s.count; i++) {
+        if (s.instruments[i] == instrumentId) { index = i; break; }
+    }
+    if (velocity <= 0.0f) {
+        if (index >= 0) {
+            s.instruments[index] = s.instruments[s.count - 1];
+            s.velocities[index] = s.velocities[s.count - 1];
+            s.count--;
+        }
+        return;
+    }
+    if (index >= 0) {
+        s.velocities[index] = velocity;
+    } else if (s.count < kMaxInstruments) {
+        s.instruments[s.count] = instrumentId;
+        s.velocities[s.count] = velocity;
+        s.count++;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeCommitPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (engine->pendingTotalSteps_ > 0) engine->hasPendingPattern_ = true;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeCancelPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->hasPendingPattern_ = false;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeHasPendingPattern(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    return engine->hasPendingPattern_ ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeStartSequencer(JNIEnv*, jclass, jlong handle) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
@@ -537,6 +616,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, 
     std::lock_guard<std::mutex> lock(engine->mutex_);
     engine->playing_ = false;
     engine->paused_ = false;
+    engine->hasPendingPattern_ = false;
     engine->currentStep_ = 0;
     engine->currentStepUi_ = -1;
     engine->framesToNextStep_ = 0.0f;

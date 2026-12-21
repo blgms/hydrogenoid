@@ -85,6 +85,26 @@ class AudioEngine(sampleRate: Int) {
     fun setStepNote(step: Int, instrumentId: Int, velocity: Float) =
         nativeSetStepNote(handle, step, instrumentId, velocity)
 
+    // --- Bascule de pattern en fin de boucle ---
+    // Le pattern en attente est uploadé dans un buffer séparé puis appliqué
+    // par le callback audio quand la boucle courante se termine.
+
+    fun clearPendingPattern() = nativeClearPendingPattern(handle)
+
+    fun setPendingPatternLength(totalSteps: Int) = nativeSetPendingPatternLength(handle, totalSteps)
+
+    fun setPendingStepNote(step: Int, instrumentId: Int, velocity: Float) =
+        nativeSetPendingStepNote(handle, step, instrumentId, velocity)
+
+    /** Le pattern en attente sera appliqué à la prochaine boucle. */
+    fun commitPendingPattern() = nativeCommitPendingPattern(handle)
+
+    /** Abandonne la bascule en attente (upload immédiat à la place). */
+    fun cancelPendingPattern() = nativeCancelPendingPattern(handle)
+
+    /** Vrai tant que la bascule en fin de boucle n'a pas encore eu lieu. */
+    fun hasPendingPattern(): Boolean = nativeHasPendingPattern(handle)
+
     fun startSequencer() = nativeStartSequencer(handle)
 
     /** Suspend la lecture en conservant la position ; startSequencer() reprend. */
@@ -131,6 +151,12 @@ class AudioEngine(sampleRate: Int) {
     private external fun nativeClearPattern(handle: Long)
     private external fun nativeSetPatternLength(handle: Long, totalSteps: Int)
     private external fun nativeSetStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
+    private external fun nativeClearPendingPattern(handle: Long)
+    private external fun nativeSetPendingPatternLength(handle: Long, totalSteps: Int)
+    private external fun nativeSetPendingStepNote(handle: Long, step: Int, instrumentId: Int, velocity: Float)
+    private external fun nativeCommitPendingPattern(handle: Long)
+    private external fun nativeCancelPendingPattern(handle: Long)
+    private external fun nativeHasPendingPattern(handle: Long): Boolean
     private external fun nativeStartSequencer(handle: Long)
     private external fun nativePauseSequencer(handle: Long)
     private external fun nativeStopSequencer(handle: Long)

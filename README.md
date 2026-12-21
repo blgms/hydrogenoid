@@ -70,11 +70,34 @@ Lots à venir :
 - Pas de **swing**.
 - Le suivi visuel de la lecture interroge le moteur toutes les 60 ms (indicatif) ;
   le déclenchement audio, lui, est sample-accurate dans le callback natif.
-- Changer de pattern, de signature ou de nombre de mesures **arrête le transport**
-  (choix de simplicité, à réévaluer).
+- Changer de **signature** ou de nombre de mesures **arrête le transport**
+  (choix de simplicité, à réévaluer) ; changer de **pattern** pendant la lecture
+  ne l'interrompt plus : le nouveau pattern prend le relais à la prochaine boucle.
 - **Enregistrement quantifié** : armez le bouton ● puis frappez les pads pendant
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
+
+## Correctifs 0.5.3
+
+- **Inscriptions enfin visibles** (◀ ▶ ✕, S/M, COMP/SAT/REV) : cause racine
+  identifiée dans les styles Material3 — `m3_btn_padding_left/right = 24dp`
+  s'appliquaient en plus de nos styles, laissant une zone de texte négative sur
+  les boutons étroits (44dp pour les flèches, ~35dp pour S/M). Les styles
+  `TransportButton`/`SmallButton` fixent maintenant le padding (4dp horizontal,
+  0 vertical). Les boutons larges (Pattern X, signature, BPM, pads) étaient
+  épargnés, d'où des symptômes trompeurs lors des itérations précédentes.
+- **Symboles de transport restaurés** (▶ ❚❚ ■ ●, plus de rendu emoji) avec des
+  tailles par bouton harmonisées (20/11/14/26sp) ; **lecture sur fond jaune**.
+- **Changement de pattern sans coupure** : pendant la lecture, le nouveau
+  pattern est uploadé dans un buffer dédié du moteur natif et appliqué
+  sample-accurate à la fin de la boucle courante (`nativeCommitPendingPattern`
+  + bascule dans `onAudioReady`). Les éditions de notes pendant l'attente
+  visent le buffer en attente ; Stop annule la bascule.
+- **Solo sur fond jaune, Mute sur fond rouge** (discret au repos, franc engagé,
+  comme le bouton record).
+- **Paysage** : potentiomètre de pan réduit (52 → 40dp) pour donner de la
+  hauteur au slider de volume, barre d'onglets ramenée à 40dp, **barre d'état
+  masquée** (plein écran) ; retour à la normale en portrait.
 
 ## Correctifs 0.5.2
 

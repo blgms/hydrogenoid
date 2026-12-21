@@ -23,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -74,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private var patterns: Array<Pattern> = Array(PATTERN_COUNT) { Pattern(emptyList()) }
     private var currentTab = TAB_PATTERN
     private var stateRestored = false
+    private var patternSwitchPending = false
     private var currentPatternIndex = 0
     private var transportState = TransportState.STOPPED
     private var currentBpm = DEFAULT_BPM
@@ -87,6 +90,11 @@ class MainActivity : AppCompatActivity() {
     private val choreographer = Choreographer.getInstance()
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
+            if (patternSwitchPending && !audioEngine.hasPendingPattern()) {
+                // Bascule effectuée à la fin de la boucle : les prochaines
+                // éditions de notes repartent sur le buffer actif.
+                patternSwitchPending = false
+            }
             sequencerView.setPlayingStep(audioEngine.currentStep())
             if (audioEngine.isSequencerPlaying()) {
                 choreographer.postFrameCallback(this)
@@ -131,10 +139,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val sequencerListener = object : SequencerView.Listener {        override fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float) {
+    private val sequencerListener = object : SequencerView.Listener {
+        override fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float) {
             val pattern = patterns[currentPatternIndex]
             if (instrumentIndex in pattern.instrumentIds.indices) {
-                audioEngine.setStepNote(step, pattern.instrumentIds[instrumentIndex], velocity)
+                val instrumentId = pattern.instrumentIds[instrumentIndex]
+                if (patternSwitchPending) {
+                    // Bascule en attente : on édite le buffer qui prendra le relais.
+                    audioEngine.setPendingStepNote(step, instrumentId, velocity)
+                } else {
+                    audioEngine.setStepNote(step, instrumentId, velocity)
+                }
             }
             scheduleSave()
         }
@@ -216,6 +231,17 @@ class MainActivity : AppCompatActivity() {
         updateRecordButton()
         updatePatternBar()
         showTab(currentTab)
+        applyFullscreenForOrientation()
+    }
+
+    /** En paysage, la barre d'état est masquée pour gagner de la place. */
+    private fun applyFullscreenForOrientation() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     override fun onPause() {
@@ -266,6 +292,10 @@ class MainActivity : AppCompatActivity() {
             R.id.buttonPatternPrev, R.id.buttonPatternName, R.id.buttonPatternNext,
             R.id.buttonClearPattern, R.id.buttonSignature, R.id.buttonBpm,
         ).forEach { id -> findViewById<Button>(id).backgroundTintList = null }
+
+        // Lecture sur fond jaune, glyphe noir.
+        buttonPlay.background = AppCompatResources.getDrawable(this, R.drawable.bg_button_play)
+        buttonPlay.setTextColor(android.graphics.Color.BLACK)
 
         buttonPlay.setOnClickListener { onPlayClicked() }
         buttonPause.setOnClickListener { onPauseClicked() }
@@ -321,6 +351,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (transportState == TransportState.STOPPED) return
         audioEngine.stopSequencer()
+        patternSwitchPending = false
         transportState = TransportState.STOPPED
         stopTransportPolling()
         sequencerView.setPlayingStep(-1)
@@ -375,11 +406,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectPattern(index: Int) {
         if (index == currentPatternIndex) return
-        onStopClicked()
         currentPatternIndex = index
-        bindCurrentPattern()
+        sequencerView.setPattern(
+            patterns[currentPatternIndex],
+            sequencerInstruments.map { it.name },
+        )
+        if (transportState == TransportState.PLAYING) {
+            // La lecture continue : le pattern courant joue jusqu'à la fin de
+            // la boucle, puis le nouveau prend le relais (bascule dans le
+            // callback audio, sample-accurate).
+            queuePatternUpload()
+            patternSwitchPending = true
+        } else {
+            uploadPattern()
+        }
         updatePatternBar()
         scheduleSave()
+    }
+
+    private fun queuePatternUpload() {
+        val pattern = patterns[currentPatternIndex]
+        audioEngine.clearPendingPattern()
+        audioEngine.setPendingPatternLength(pattern.totalSteps)
+        pattern.forEachNote { step, instrumentIndex, velocity ->
+            audioEngine.setPendingStepNote(step, pattern.instrumentIds[instrumentIndex], velocity)
+        }
+        audioEngine.commitPendingPattern()
     }
 
     private fun bindCurrentPattern() {
@@ -391,6 +443,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun uploadPattern() {
+        patternSwitchPending = false
+        audioEngine.cancelPendingPattern()
         val pattern = patterns[currentPatternIndex]
         audioEngine.clearPattern()
         audioEngine.setPatternLength(pattern.totalSteps)
