@@ -9,12 +9,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.text.InputFilter
+import android.text.InputType
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -40,15 +43,19 @@ import org.hydrogenoid.app.drumkit.PanMapping
 import org.hydrogenoid.app.music.Pattern
 import org.hydrogenoid.app.music.PatternStore
 import org.hydrogenoid.app.music.Quantizer
+import org.hydrogenoid.app.music.Song
+import org.hydrogenoid.app.music.SongStore
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
 import org.hydrogenoid.app.ui.SequencerView
+import org.hydrogenoid.app.ui.SongView
 import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private enum class TransportState { STOPPED, PLAYING, PAUSED }
+    private enum class PlaybackMode { PATTERN, SONG }
 
     private lateinit var audioEngine: AudioEngine
     private lateinit var kitNameText: TextView
@@ -56,12 +63,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var padsContainer: View
     private lateinit var mixerRecycler: RecyclerView
     private lateinit var mixerContainer: View
-    private lateinit var chansonPlaceholder: View
+    private lateinit var chansonContainer: FrameLayout
     private lateinit var sequencerContainer: FrameLayout
     private lateinit var tabLayout: TabLayout
     private lateinit var padsAdapter: PadsAdapter
     private lateinit var mixerAdapter: MixerAdapter
     private lateinit var sequencerView: SequencerView
+    private lateinit var songView: SongView
 
     private lateinit var buttonPlay: Button
     private lateinit var buttonStop: Button
@@ -75,6 +83,8 @@ class MainActivity : AppCompatActivity() {
     private var currentKitPath: String? = null
     private var sequencerInstruments: List<DrumkitInstrument> = emptyList()
     private var patterns: MutableList<Pattern> = mutableListOf(Pattern(emptyList()))
+    private var song: Song = Song()
+    private var playbackMode = PlaybackMode.PATTERN
     private var currentTab = TAB_PATTERN
     private var stateRestored = false
     private var patternSwitchPending = false
@@ -86,23 +96,33 @@ class MainActivity : AppCompatActivity() {
     private var quantizationSteps = 1
 
     private val storeFile: File get() = File(filesDir, STORE_FILE_NAME)
+    private val songStoreFile: File get() = File(filesDir, SONG_STORE_FILE_NAME)
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     // Playhead synchronisé sur chaque frame d'affichage tant que ça joue.
     private val choreographer = Choreographer.getInstance()
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            if (patternSwitchPending && !audioEngine.hasPendingPattern()) {
-                // Bascule effectuée à la fin de la boucle : les prochaines
-                // éditions de notes repartent sur le buffer actif.
-                patternSwitchPending = false
+            if (playbackMode == PlaybackMode.SONG) {
+                songView.setPlaybackPosition(
+                    audioEngine.songSegmentIndex(),
+                    audioEngine.currentStep(),
+                )
+            } else {
+                if (patternSwitchPending && !audioEngine.hasPendingPattern()) {
+                    patternSwitchPending = false
+                }
+                sequencerView.setPlayingStep(audioEngine.currentStep())
             }
-            sequencerView.setPlayingStep(audioEngine.currentStep())
             if (audioEngine.isSequencerPlaying()) {
                 choreographer.postFrameCallback(this)
             } else if (transportState == TransportState.PLAYING) {
                 transportState = TransportState.STOPPED
-                sequencerView.setPlayingStep(-1)
+                if (playbackMode == PlaybackMode.SONG) {
+                    songView.setPlaybackPosition(-1, -1)
+                } else {
+                    sequencerView.setPlayingStep(-1)
+                }
                 updateTransportButtons()
             }
         }
@@ -165,6 +185,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val songListener = object : SongView.Listener {
+        override fun onAddColumnRequested() = addSongColumn()
+        override fun onDeleteColumnRequested(index: Int) = deleteSongColumn(index)
+        override fun onMoveColumnRequested(index: Int, direction: Int) =
+            moveSongColumn(index, direction)
+        override fun onPatternToggled(columnIndex: Int, patternIndex: Int) =
+            onSongPatternToggled(columnIndex, patternIndex)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!::audioEngine.isInitialized) {
@@ -176,6 +205,7 @@ class MainActivity : AppCompatActivity() {
             padsAdapter = PadsAdapter { instrument, velocity -> onPadHit(instrument, velocity) }
             mixerAdapter = MixerAdapter(mixerListener)
             sequencerView = SequencerView(this).also { it.listener = sequencerListener }
+            songView = SongView(this).also { it.listener = songListener }
         }
         setContentView(R.layout.activity_main)
         bindUi()
@@ -201,7 +231,7 @@ class MainActivity : AppCompatActivity() {
         padsContainer = findViewById(R.id.padsContainer)
         mixerRecycler = findViewById(R.id.mixerRecycler)
         mixerContainer = findViewById(R.id.mixerContainer)
-        chansonPlaceholder = findViewById(R.id.chansonPlaceholder)
+        chansonContainer = findViewById(R.id.chansonContainer)
         sequencerContainer = findViewById(R.id.sequencerContainer)
         tabLayout = findViewById(R.id.tabLayout)
         buttonPlay = findViewById(R.id.buttonPlay)
@@ -219,6 +249,9 @@ class MainActivity : AppCompatActivity() {
 
         (sequencerView.parent as? ViewGroup)?.removeView(sequencerView)
         sequencerContainer.addView(sequencerView)
+        (songView.parent as? ViewGroup)?.removeView(songView)
+        chansonContainer.addView(songView)
+        songView.setSong(song, patterns)
 
         setupTabs()
         setupTransportButtons()
@@ -279,11 +312,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTab(tab: Int) {
+        val newMode = when (tab) {
+            TAB_PATTERN -> PlaybackMode.PATTERN
+            TAB_SONG -> PlaybackMode.SONG
+            else -> null
+        }
+        if (newMode != null && newMode != playbackMode) {
+            if (transportState != TransportState.STOPPED) onStopClicked()
+            if (recordArmed) {
+                recordArmed = false
+                updateRecordButton()
+            }
+            playbackMode = newMode
+            patternSwitchPending = false
+            audioEngine.setSongMode(newMode == PlaybackMode.SONG)
+            if (newMode == PlaybackMode.PATTERN) {
+                uploadPattern()
+                updatePatternBar()
+            }
+        }
         currentTab = tab
         padsContainer.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
         sequencerContainer.visibility = if (tab == TAB_PATTERN) View.VISIBLE else View.GONE
-        chansonPlaceholder.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
+        chansonContainer.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
         mixerContainer.visibility = if (tab == TAB_MIXER) View.VISIBLE else View.GONE
+        updatePatternControls()
+    }
+
+    private fun updatePatternControls() {
+        val enabled = playbackMode == PlaybackMode.PATTERN
+        findViewById<Button>(R.id.buttonPatternPrev).isEnabled = enabled
+        buttonPatternName.isEnabled = enabled
+        findViewById<Button>(R.id.buttonPatternNext).isEnabled = enabled
+        findViewById<Button>(R.id.buttonPatternAdd).isEnabled = enabled
+        buttonClearPattern.isEnabled = enabled
+        buttonSignature.isEnabled = enabled
+        buttonRecord.isEnabled = enabled
     }
 
     // --- Transport ---
@@ -313,6 +377,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.buttonPatternAdd).setOnClickListener { addPattern() }
         buttonClearPattern.setOnClickListener { confirmClearPattern() }
         buttonPatternName.setOnClickListener { showPatternListDialog() }
+        buttonPatternName.setOnLongClickListener {
+            showRenamePatternDialog()
+            true
+        }
         buttonSignature.setOnClickListener { showSignatureDialog() }
         buttonBpm.setOnClickListener { showBpmDialog() }
         buttonBpm.setOnLongClickListener {
@@ -345,7 +413,22 @@ class MainActivity : AppCompatActivity() {
     private fun onPlayPauseClicked() {
         when (transportState) {
             TransportState.STOPPED -> {
-                uploadPattern()
+                if (playbackMode == PlaybackMode.SONG) {
+                    if (!uploadSong()) {
+                        Toast.makeText(
+                            this,
+                            if (song.columns.isEmpty()) {
+                                R.string.song_empty_error
+                            } else {
+                                R.string.song_invalid_pattern_error
+                            },
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return
+                    }
+                } else {
+                    uploadPattern()
+                }
                 audioEngine.startSequencer()
                 transportState = TransportState.PLAYING
                 startTransportPolling()
@@ -376,10 +459,12 @@ class MainActivity : AppCompatActivity() {
         transportState = TransportState.STOPPED
         stopTransportPolling()
         sequencerView.setPlayingStep(-1)
+        if (::songView.isInitialized) songView.setPlaybackPosition(-1, -1)
         updateTransportButtons()
     }
 
     private fun onRecordClicked() {
+        if (playbackMode != PlaybackMode.PATTERN) return
         // Arme/désarme uniquement : la lecture se lance avec le bouton Play.
         recordArmed = !recordArmed
         updateRecordButton()
@@ -389,6 +474,7 @@ class MainActivity : AppCompatActivity() {
         val playing = transportState == TransportState.PLAYING
         buttonPlay.isEnabled = true
         buttonStop.isEnabled = transportState != TransportState.STOPPED
+        buttonRecord.isEnabled = playbackMode == PlaybackMode.PATTERN
         buttonPlay.text = getString(if (playing) R.string.transport_pause else R.string.transport_play)
         buttonPlay.textSize = if (playing) 11f else 20f
         buttonPlay.contentDescription = getString(
@@ -404,6 +490,7 @@ class MainActivity : AppCompatActivity() {
             if (playing) R.drawable.bg_button_play else R.drawable.bg_button_play_idle,
         )
         buttonPlay.setTextColor(if (playing) Color.BLACK else Color.WHITE)
+        updatePatternControls()
     }
 
     private fun updateRecordButton() {
@@ -435,7 +522,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(if (delete) R.string.delete_pattern_title else R.string.clear_pattern_title)
             .setMessage(
                 if (delete) {
-                    getString(R.string.delete_pattern_message, currentPatternIndex + 1)
+                    getString(R.string.delete_pattern_message, patternDisplayName(currentPatternIndex))
                 } else {
                     getString(R.string.clear_pattern_message)
                 },
@@ -469,14 +556,21 @@ class MainActivity : AppCompatActivity() {
         pattern.setTimeSignature(current.numerator, current.denominator, current.bars)
         val index = currentPatternIndex + 1
         patterns.add(index, pattern)
+        song.onPatternInserted(index)
         currentPatternIndex = index
         onCurrentPatternChanged()
     }
 
     private fun deleteCurrentPattern() {
         if (patterns.size <= 1) return
-        patterns.removeAt(currentPatternIndex)
-        currentPatternIndex = minOf(currentPatternIndex, patterns.lastIndex)
+        if (song.usesPattern(currentPatternIndex)) {
+            Toast.makeText(this, R.string.pattern_used_in_song, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val removedIndex = currentPatternIndex
+        patterns.removeAt(removedIndex)
+        song.onPatternRemoved(removedIndex)
+        currentPatternIndex = minOf(removedIndex, patterns.lastIndex)
         onCurrentPatternChanged()
     }
 
@@ -485,13 +579,18 @@ class MainActivity : AppCompatActivity() {
             patterns[currentPatternIndex],
             sequencerInstruments.map { it.name },
         )
-        if (transportState == TransportState.PLAYING) {
-            queuePatternUpload()
-            patternSwitchPending = true
-        } else {
-            uploadPattern()
+        when {
+            playbackMode == PlaybackMode.SONG -> {
+                if (transportState != TransportState.STOPPED) onStopClicked()
+            }
+            transportState == TransportState.PLAYING -> {
+                queuePatternUpload()
+                patternSwitchPending = true
+            }
+            else -> uploadPattern()
         }
         updatePatternBar()
+        if (::songView.isInitialized) songView.setSong(song, patterns)
         scheduleSave()
     }
 
@@ -524,10 +623,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun patternDisplayName(index: Int): String =
+        patterns.getOrNull(index)?.name
+            ?: getString(R.string.pattern_name_format, index + 1)
+
     private fun updatePatternBar() {
         val pattern = patterns[currentPatternIndex]
-        audioEngine.setMetronomeSignature(pattern.numerator, pattern.denominator)
-        buttonPatternName.text = getString(R.string.pattern_name_format, currentPatternIndex + 1)
+        if (playbackMode == PlaybackMode.PATTERN) {
+            audioEngine.setMetronomeSignature(pattern.numerator, pattern.denominator)
+        }
+        val displayName = patternDisplayName(currentPatternIndex)
+        buttonPatternName.text = displayName
+        buttonPatternName.contentDescription = getString(R.string.cd_pattern_name, displayName)
         updateClearPatternDescription()
         buttonSignature.text = getString(
             R.string.signature_format, pattern.numerator, pattern.denominator,
@@ -548,9 +655,39 @@ class MainActivity : AppCompatActivity() {
     private fun showPatternListDialog() {
         AlertDialog.Builder(this)
             .setTitle(R.string.pattern_dialog_title)
-            .setItems(patterns.indices.map {
-                getString(R.string.pattern_name_format, it + 1)
-            }.toTypedArray()) { _, which -> selectPattern(which) }
+            .setItems(patterns.indices.map { patternDisplayName(it) }.toTypedArray()) { _, which ->
+                selectPattern(which)
+            }
+            .show()
+    }
+
+    private fun showRenamePatternDialog() {
+        val pattern = patterns[currentPatternIndex]
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(true)
+            filters = arrayOf(InputFilter.LengthFilter(Pattern.MAX_NAME_LENGTH))
+            hint = getString(R.string.pattern_rename_hint, currentPatternIndex + 1)
+            setText(pattern.name)
+            setSelection(text.length)
+        }
+        val container = LinearLayout(this).apply {
+            setPadding(32, 24, 32, 0)
+            addView(input, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.rename_pattern_title)
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                pattern.rename(input.text.toString())
+                updatePatternBar()
+                if (::songView.isInitialized) songView.setSong(song, patterns)
+                scheduleSave()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -672,11 +809,94 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    // --- Chanson ---
+
+    private fun uploadSong(): Boolean {
+        if (song.columns.isEmpty() || song.columns.size > Song.MAX_COLUMNS) return false
+        if (song.columns.any { column ->
+            column.patternIndices.isEmpty() || column.patternIndices.any { it !in patterns.indices }
+        }) return false
+        audioEngine.setSongMode(true)
+        audioEngine.clearSong()
+        audioEngine.setSongSegmentCount(song.columns.size)
+        for (index in song.columns.indices) {
+            val column = song.columns[index]
+            val longest = column.longestPattern(patterns) ?: return false
+            audioEngine.setSongSegmentInfo(
+                index,
+                1,
+                longest.totalSteps,
+                longest.numerator,
+                longest.denominator,
+            )
+            column.mergedNotes(patterns).forEach { (key, velocity) ->
+                val (step, instrumentId) = key
+                audioEngine.setSongStepNote(index, step, instrumentId, velocity)
+            }
+        }
+        return true
+    }
+
+    private fun stopForSongEdit() {
+        if (transportState != TransportState.STOPPED) onStopClicked()
+    }
+
+    private fun onSongChanged() {
+        songView.setSong(song, patterns)
+        scheduleSave()
+    }
+
+    private fun addSongColumn() {
+        if (song.columns.size >= Song.MAX_COLUMNS) {
+            Toast.makeText(this, R.string.song_too_many_columns, Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopForSongEdit()
+        val index = (songView.selectedColumn() + 1).coerceIn(0, song.columns.size)
+        song.addColumn(currentPatternIndex.coerceIn(patterns.indices), index)
+        onSongChanged()
+        songView.setSelectedColumn(index)
+    }
+
+    private fun deleteSongColumn(index: Int) {
+        if (index !in song.columns.indices) return
+        stopForSongEdit()
+        song.removeColumn(index)
+        onSongChanged()
+        if (song.columns.isNotEmpty()) {
+            songView.setSelectedColumn(minOf(index, song.columns.lastIndex))
+        }
+    }
+
+    private fun moveSongColumn(index: Int, direction: Int) {
+        val target = index + direction
+        if (index !in song.columns.indices || target !in song.columns.indices) return
+        stopForSongEdit()
+        song.moveColumn(index, target)
+        onSongChanged()
+        songView.setSelectedColumn(target)
+    }
+
+    private fun onSongPatternToggled(columnIndex: Int, patternIndex: Int) {
+        val column = song.columns.getOrNull(columnIndex) ?: return
+        if (patternIndex !in patterns.indices) return
+        if (patternIndex in column.patternIndices && column.patternIndices.size == 1) {
+            Toast.makeText(this, R.string.song_column_not_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        stopForSongEdit()
+        if (!song.togglePattern(columnIndex, patternIndex)) return
+        onSongChanged()
+        songView.setSelectedColumn(columnIndex)
+    }
+
     // --- Pads et enregistrement ---
 
     private fun onPadHit(instrument: DrumkitInstrument, velocity: Float) {
         audioEngine.trigger(instrument.id, velocity)
-        if (!recordArmed || transportState != TransportState.PLAYING) return
+        if (playbackMode != PlaybackMode.PATTERN || !recordArmed ||
+            transportState != TransportState.PLAYING
+        ) return
         val position = audioEngine.transportPositionSteps()
         if (position < 0f) return
         val pattern = patterns[currentPatternIndex]
@@ -703,16 +923,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveState() {
         PatternStore.save(storeFile, patterns, currentPatternIndex, currentBpm, currentKitPath)
+        SongStore.save(songStoreFile, song)
     }
 
     private fun restoreOrLoadDemo() {
         val saved = PatternStore.read(storeFile)
+        val savedSong = SongStore.read(songStoreFile)
+        if (savedSong != null) song = savedSong
         if (saved != null) {
             patterns = MutableList(saved.patternCount.coerceAtLeast(1)) { Pattern(emptyList()) }
             currentPatternIndex = saved.currentIndex.coerceIn(0, patterns.lastIndex)
             currentBpm = saved.bpm.coerceIn(MIN_BPM, MAX_BPM)
             audioEngine.setTempo(currentBpm.toFloat())
         }
+        song.sanitize(patterns.size)
         // Le chemin sauvegardé peut être relatif à filesDir (nouveau format)
         // ou un simple nom de dossier (ancien format) : on essaie les deux,
         // puis on re-valide avec findKitDir (kits imbriqués).
@@ -728,6 +952,7 @@ class MainActivity : AppCompatActivity() {
             bindCurrentPattern()
             updatePatternBar()
         }
+        songView.setSong(song, patterns)
     }
 
     // --- Chargement de kits ---
@@ -779,17 +1004,25 @@ class MainActivity : AppCompatActivity() {
             patterns.forEach { it.setInstrumentIds(newIds) }
             sequencerInstruments = newInstruments
             sequencerView.setPlayingStep(-1)
-            bindCurrentPattern()
+            sequencerView.setPattern(
+                patterns[currentPatternIndex],
+                sequencerInstruments.map { it.name },
+            )
+            if (playbackMode == PlaybackMode.PATTERN) uploadPattern()
+            songView.setSong(song, patterns)
             updatePatternBar()
             updateTransportButtons()
 
             if (resumePlayback) {
-                // bindCurrentPattern a déjà uploadé le pattern conservé :
-                // on relance la lecture depuis le début avec le nouveau kit.
-                audioEngine.startSequencer()
-                transportState = TransportState.PLAYING
-                startTransportPolling()
-                updateTransportButtons()
+                val canResume = playbackMode != PlaybackMode.SONG || uploadSong()
+                if (canResume) {
+                    audioEngine.startSequencer()
+                    transportState = TransportState.PLAYING
+                    startTransportPolling()
+                    updateTransportButtons()
+                } else {
+                    Toast.makeText(this, R.string.song_empty_error, Toast.LENGTH_SHORT).show()
+                }
             }
             scheduleSave()
 
@@ -962,6 +1195,7 @@ class MainActivity : AppCompatActivity() {
         private const val TAB_SONG = 2
         private const val TAB_MIXER = 3
         private const val STORE_FILE_NAME = "patterns.txt"
+        private const val SONG_STORE_FILE_NAME = "song.txt"
         private const val SAVE_DEBOUNCE_MS = 500L
     }
 }

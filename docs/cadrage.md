@@ -38,20 +38,29 @@ Chaque lot est livré sur une branche dédiée avec une pull request vers `main`
   kit de démonstration embarqué.
 - **Lot 2 — Séquenceur de patterns** : grille pas-à-pas, signatures rythmiques,
   longueurs de pattern variables, vélocité par pas, tempo, lecture en boucle.
-- **Lot 3 — Mode chanson** : chaîne de patterns, timeline, enchaînement à la Hydrogen.
-- **Lot 4 — Format .h2song** : parsing XML en lecture puis écriture, validation contre
-  des fichiers produits par Hydrogen desktop.
-- **Lot 5 — Import de kits en ligne** : navigation dans la liste de kits du site,
-  téléchargement et installation, import de fichiers locaux.
-- **Lot 6 — MIDI** : import/export de fichiers MIDI standard (patterns et chansons).
+- **Lot 3 — Mode chanson** : grille avec une ligne par pattern et des colonnes de
+  patterns joués simultanément une seule fois ; la colonne dure jusqu'au plus long
+  pattern, puis la suivante démarre sample-accurate. Ajout, suppression et
+  réordonnancement des colonnes, playhead et arrêt en fin de chanson. Persistance
+  locale distincte du format .h2song, avec migration des anciennes timelines.
+- **Lot 4 — Effets audio** : buses natives par instrument, compresseur COMP, égalisation
+  EQ à quatre bandes et réverbération REV ; activation par clic, presets par défaut et
+  réglages par appui long dans un modal à potentiomètres.
+- **Lot 5 — Format .h2song** : parsing XML en lecture puis écriture, validation contre
+  des fichiers produits par Hydrogen desktop, avec les réglages d’effets dans le modèle.
+- **Lot 6 — Samples FLAC** : décodage natif libFLAC au chargement des kits, hors callback
+  audio, avec conversion et ré-échantillonnage partagés avec le lecteur WAV.
+- **Lot 7 — Import de kits en ligne** : navigation dans la liste de kits du site,
+  téléchargement et installation, en s’appuyant sur le support FLAC du lot 6.
+- **Lot 8 — MIDI** : import/export de fichiers MIDI standard (patterns et chansons).
 
 ## Points ouverts
 
 - **Flux de kits en ligne** : l'ancien `feeds/drumkits_list.php` semble remplacé dans
   le Hydrogen actuel par un index JSON de sound library (`OnlineImporter.cpp`).
-  Arbitrage à faire au lot 5 : supporter l'ancien flux, le nouvel index, ou les deux.
+  Arbitrage à faire au lot 7 : supporter l'ancien flux, le nouvel index, ou les deux.
 - **Samples FLAC** : de nombreux kits Hydrogen utilisent du FLAC. Le lot 1 ne lit que
-  le WAV (PCM) ; le support FLAC est à prévoir (libFLAC en natif ou décodage Kotlin).
+  le WAV (PCM) ; le support natif libFLAC est planifié au lot 6, avant l’import en ligne.
 - **NDK** : version épinglée (26.1.10909125) pour des builds reproductibles locales/CI.
 
 ## Références

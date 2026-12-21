@@ -10,6 +10,21 @@ class PatternTest {
         Pattern(List(instruments) { it })
 
     @Test
+    fun `renommage nettoyé borné et réinitialisable`() {
+        val pattern = newPattern()
+        assertEquals(null, pattern.name)
+
+        pattern.rename("  Intro  ")
+        assertEquals("Intro", pattern.name)
+
+        pattern.rename("x".repeat(Pattern.MAX_NAME_LENGTH + 10))
+        assertEquals(Pattern.MAX_NAME_LENGTH, pattern.name?.length)
+
+        pattern.rename("   ")
+        assertEquals(null, pattern.name)
+    }
+
+    @Test
     fun `nombre d'étapes par mesure selon la signature`() {
         val pattern = newPattern()
         assertEquals(16, pattern.stepsPerBar) // 4/4 par défaut
