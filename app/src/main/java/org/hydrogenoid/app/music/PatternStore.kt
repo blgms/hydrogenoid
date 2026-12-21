@@ -10,7 +10,10 @@ data class SavedPatterns(
     val kitDirName: String?,
     val signatures: Map<Int, Triple<Int, Int, Int>>,
     val notes: List<NoteRef>,
-)
+) {
+    val patternCount: Int
+        get() = (signatures.keys + notes.map { it.pattern }).maxOrNull()?.plus(1) ?: 0
+}
 
 /**
  * Sauvegarde locale des patterns dans un fichier texte dédié de l'app.
@@ -21,7 +24,7 @@ object PatternStore {
 
     fun save(
         file: File,
-        patterns: Array<Pattern>,
+        patterns: List<Pattern>,
         currentIndex: Int,
         bpm: Int,
         kitDirName: String?,
@@ -38,6 +41,14 @@ object PatternStore {
         }
         file.writeText(sb.toString())
     }
+
+    fun save(
+        file: File,
+        patterns: Array<Pattern>,
+        currentIndex: Int,
+        bpm: Int,
+        kitDirName: String?,
+    ) = save(file, patterns.asList(), currentIndex, bpm, kitDirName)
 
     fun read(file: File): SavedPatterns? {
         if (!file.isFile) return null
@@ -85,7 +96,7 @@ object PatternStore {
     }
 
     /** Applique un état lu aux patterns déjà configurés pour le kit courant. */
-    fun apply(saved: SavedPatterns, patterns: Array<Pattern>) {
+    fun apply(saved: SavedPatterns, patterns: List<Pattern>) {
         saved.signatures.forEach { (index, sig) ->
             if (index in patterns.indices) {
                 runCatching { patterns[index].setTimeSignature(sig.first, sig.second, sig.third) }
@@ -99,4 +110,6 @@ object PatternStore {
             }
         }
     }
+
+    fun apply(saved: SavedPatterns, patterns: Array<Pattern>) = apply(saved, patterns.asList())
 }

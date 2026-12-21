@@ -26,11 +26,18 @@
     <string name="transport_previous">◀</string>
     <string name="transport_next">▶</string>
     <string name="transport_clear">✕</string>
-    <string name="cd_clear_pattern">Effacer le pattern</string>
+    <string name="transport_add">+</string>
+    <string name="cd_clear_pattern">Effacer les notes du pattern</string>
+    <string name="cd_delete_pattern">Supprimer le pattern vide</string>
+    <string name="cd_pattern_add">Ajouter un pattern</string>
     <string name="clear_pattern_title">Effacer le pattern ?</string>
     <string name="clear_pattern_message">Toutes les notes du pattern courant seront supprimées.</string>
+    <string name="delete_pattern_title">Supprimer le pattern ?</string>
+    <string name="delete_pattern_message">Le pattern %1$d, déjà vide, sera supprimé de la liste.</string>
+    <string name="last_pattern_error">Impossible de supprimer le dernier pattern.</string>
     <string name="cd_play">Lecture</string>
     <string name="cd_pause">Pause</string>
+    <string name="cd_resume">Reprendre la lecture</string>
     <string name="cd_stop">Stop</string>
     <string name="cd_record">Enregistrement (appui long : quantization)</string>
     <string name="cd_pattern_prev">Pattern précédent</string>
@@ -43,7 +50,7 @@
     <string name="signature_bars_label">mesures</string>
     <string name="bpm_default">120 BPM</string>
     <string name="sequencer_tempo_format">%1$d BPM</string>
-    <string name="metronome_on">Métronome activé (appui long sur le tempo pour couper)</string>
+    <string name="metronome_on">Métronome activé (pendant la lecture uniquement)</string>
     <string name="metronome_off">Métronome coupé</string>
 
     <!-- Boîtes de dialogue -->

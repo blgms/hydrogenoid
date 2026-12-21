@@ -5,7 +5,6 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <!-- Paysage : une seule barre regroupant transport, pattern, signature, tempo -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="40dp"
@@ -21,16 +20,6 @@
             android:contentDescription="@string/cd_play"
             android:text="@string/transport_play"
             android:textSize="20sp" />
-
-        <Button
-            android:id="@+id/buttonPause"
-            style="@style/TransportIconButton"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:contentDescription="@string/cd_pause"
-            android:text="@string/transport_pause"
-            android:textSize="11sp" />
 
         <Button
             android:id="@+id/buttonStop"
@@ -53,45 +42,6 @@
             android:textSize="26sp" />
 
         <Button
-            android:id="@+id/buttonPatternPrev"
-            style="@style/TransportButton"
-            android:layout_width="44dp"
-            android:layout_height="40dp"
-            android:contentDescription="@string/cd_pattern_prev"
-            android:text="@string/transport_previous"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/buttonPatternName"
-            style="@style/TransportButton"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:singleLine="true"
-            android:layout_weight="1.4"
-            android:text="@string/pattern_name_default"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/buttonPatternNext"
-            style="@style/TransportButton"
-            android:layout_width="44dp"
-            android:layout_height="40dp"
-            android:contentDescription="@string/cd_pattern_next"
-            android:text="@string/transport_next"
-            android:textSize="12sp" />
-
-        <Button
-            android:id="@+id/buttonClearPattern"
-            style="@style/TransportButton"
-            android:layout_width="44dp"
-            android:layout_height="40dp"
-            android:contentDescription="@string/cd_clear_pattern"
-            android:text="@string/transport_clear"
-            android:textSize="12sp" />
-
-        <Button
             android:id="@+id/buttonSignature"
             style="@style/TransportButton"
             android:layout_width="wrap_content"
@@ -106,6 +56,54 @@
             android:layout_height="40dp"
             android:text="@string/bpm_default"
             android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/buttonPatternPrev"
+            style="@style/TransportButton"
+            android:layout_width="44dp"
+            android:layout_height="40dp"
+            android:contentDescription="@string/cd_pattern_prev"
+            android:text="@string/transport_previous"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/buttonPatternName"
+            style="@style/TransportButton"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1.4"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:singleLine="true"
+            android:text="@string/pattern_name_default"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/buttonPatternNext"
+            style="@style/TransportButton"
+            android:layout_width="44dp"
+            android:layout_height="40dp"
+            android:contentDescription="@string/cd_pattern_next"
+            android:text="@string/transport_next"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/buttonPatternAdd"
+            style="@style/TransportButton"
+            android:layout_width="44dp"
+            android:layout_height="40dp"
+            android:contentDescription="@string/cd_pattern_add"
+            android:text="@string/transport_add"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/buttonClearPattern"
+            style="@style/TransportButton"
+            android:layout_width="44dp"
+            android:layout_height="40dp"
+            android:contentDescription="@string/cd_clear_pattern"
+            android:text="@string/transport_clear"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <include

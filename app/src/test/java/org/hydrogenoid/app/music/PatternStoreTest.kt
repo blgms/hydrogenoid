@@ -2,6 +2,7 @@ package org.hydrogenoid.app.music
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -24,6 +25,7 @@ class PatternStoreTest {
         PatternStore.apply(saved, fresh)
 
         assertEquals(1, saved.currentIndex)
+        assertEquals(2, saved.patternCount)
         assertEquals(140, saved.bpm)
         assertEquals("demo", saved.kitDirName)
         assertEquals(3, fresh[0].numerator)
@@ -32,6 +34,28 @@ class PatternStoreTest {
         assertEquals(1f, fresh[0].getVelocity(23, 2), 0.0001f)
         assertEquals(0.7f, fresh[1].getVelocity(5, 1), 0.0001f)
         assertEquals(4, fresh[1].numerator)
+    }
+
+    @Test
+    fun `liste dynamique et patterns vides conservés`() {
+        val file = Files.createTempFile("patterns", ".txt").toFile()
+        val patterns = mutableListOf(
+            Pattern(listOf(0)),
+            Pattern(listOf(0)),
+            Pattern(listOf(0)),
+        )
+        patterns[1].setTimeSignature(6, 8, 1)
+        PatternStore.save(file, patterns, currentIndex = 2, bpm = 120, kitDirName = null)
+
+        val saved = PatternStore.read(file)!!
+        val restored = MutableList(saved.patternCount) { Pattern(listOf(0)) }
+        PatternStore.apply(saved, restored)
+
+        assertEquals(3, saved.patternCount)
+        assertEquals(3, restored.size)
+        assertEquals(6, restored[1].numerator)
+        assertEquals(8, restored[1].denominator)
+        assertTrue(restored[1].isEmpty())
     }
 
     @Test

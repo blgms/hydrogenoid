@@ -93,6 +93,16 @@ class PatternTest {
         assertEquals(0f, pattern.getVelocity(1, 0), 0.0001f)
     }
 
+    @Test
+    fun `isEmpty détecte les notes actives`() {
+        val pattern = newPattern()
+        assertTrue(pattern.isEmpty())
+        pattern.setVelocity(1, 0, 0.5f)
+        assertTrue(!pattern.isEmpty())
+        pattern.clear()
+        assertTrue(pattern.isEmpty())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `signature invalide rejetée`() {
         newPattern().setTimeSignature(4, 3, 1)

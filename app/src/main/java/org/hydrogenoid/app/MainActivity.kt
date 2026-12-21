@@ -64,17 +64,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sequencerView: SequencerView
 
     private lateinit var buttonPlay: Button
-    private lateinit var buttonPause: Button
     private lateinit var buttonStop: Button
     private lateinit var buttonRecord: Button
     private lateinit var buttonPatternName: Button
+    private lateinit var buttonClearPattern: Button
     private lateinit var buttonSignature: Button
     private lateinit var buttonBpm: Button
 
     private var currentKit: Drumkit? = null
     private var currentKitPath: String? = null
     private var sequencerInstruments: List<DrumkitInstrument> = emptyList()
-    private var patterns: Array<Pattern> = Array(PATTERN_COUNT) { Pattern(emptyList()) }
+    private var patterns: MutableList<Pattern> = mutableListOf(Pattern(emptyList()))
     private var currentTab = TAB_PATTERN
     private var stateRestored = false
     private var patternSwitchPending = false
@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
                     audioEngine.setStepNote(step, instrumentId, velocity)
                 }
             }
+            updateClearPatternDescription()
             scheduleSave()
         }
 
@@ -204,10 +205,10 @@ class MainActivity : AppCompatActivity() {
         sequencerContainer = findViewById(R.id.sequencerContainer)
         tabLayout = findViewById(R.id.tabLayout)
         buttonPlay = findViewById(R.id.buttonPlay)
-        buttonPause = findViewById(R.id.buttonPause)
         buttonStop = findViewById(R.id.buttonStop)
         buttonRecord = findViewById(R.id.buttonRecord)
         buttonPatternName = findViewById(R.id.buttonPatternName)
+        buttonClearPattern = findViewById(R.id.buttonClearPattern)
         buttonSignature = findViewById(R.id.buttonSignature)
         buttonBpm = findViewById(R.id.buttonBpm)
 
@@ -291,13 +292,12 @@ class MainActivity : AppCompatActivity() {
         // Le thème Material3 teint par défaut les fonds de boutons (violet) :
         // on neutralise le tint pour laisser nos drawables parler.
         listOf(
-            R.id.buttonPlay, R.id.buttonPause, R.id.buttonStop, R.id.buttonRecord,
+            R.id.buttonPlay, R.id.buttonStop, R.id.buttonRecord,
             R.id.buttonPatternPrev, R.id.buttonPatternName, R.id.buttonPatternNext,
-            R.id.buttonClearPattern, R.id.buttonSignature, R.id.buttonBpm,
+            R.id.buttonPatternAdd, R.id.buttonClearPattern, R.id.buttonSignature, R.id.buttonBpm,
         ).forEach { id -> findViewById<Button>(id).backgroundTintList = null }
 
-        buttonPlay.setOnClickListener { onPlayClicked() }
-        buttonPause.setOnClickListener { onPauseClicked() }
+        buttonPlay.setOnClickListener { onPlayPauseClicked() }
         buttonStop.setOnClickListener { onStopClicked() }
         buttonRecord.setOnClickListener { onRecordClicked() }
         buttonRecord.setOnLongClickListener {
@@ -305,12 +305,13 @@ class MainActivity : AppCompatActivity() {
             true
         }
         findViewById<Button>(R.id.buttonPatternPrev).setOnClickListener {
-            selectPattern((currentPatternIndex + PATTERN_COUNT - 1) % PATTERN_COUNT)
+            selectPattern((currentPatternIndex + patterns.size - 1) % patterns.size)
         }
         findViewById<Button>(R.id.buttonPatternNext).setOnClickListener {
-            selectPattern((currentPatternIndex + 1) % PATTERN_COUNT)
+            selectPattern((currentPatternIndex + 1) % patterns.size)
         }
-        findViewById<Button>(R.id.buttonClearPattern).setOnClickListener { confirmClearPattern() }
+        findViewById<Button>(R.id.buttonPatternAdd).setOnClickListener { addPattern() }
+        buttonClearPattern.setOnClickListener { confirmClearPattern() }
         buttonPatternName.setOnClickListener { showPatternListDialog() }
         buttonSignature.setOnClickListener { showSignatureDialog() }
         buttonBpm.setOnClickListener { showBpmDialog() }
@@ -341,7 +342,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun onPlayClicked() {
+    private fun onPlayPauseClicked() {
         when (transportState) {
             TransportState.STOPPED -> {
                 uploadPattern()
@@ -350,20 +351,16 @@ class MainActivity : AppCompatActivity() {
                 startTransportPolling()
             }
             TransportState.PAUSED -> {
-                audioEngine.startSequencer() // reprise à la position conservée
+                audioEngine.startSequencer()
                 transportState = TransportState.PLAYING
                 startTransportPolling()
             }
-            TransportState.PLAYING -> {}
+            TransportState.PLAYING -> {
+                audioEngine.pauseSequencer()
+                transportState = TransportState.PAUSED
+                stopTransportPolling()
+            }
         }
-        updateTransportButtons()
-    }
-
-    private fun onPauseClicked() {
-        if (transportState != TransportState.PLAYING) return
-        audioEngine.pauseSequencer()
-        transportState = TransportState.PAUSED
-        stopTransportPolling()
         updateTransportButtons()
     }
 
@@ -389,23 +386,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTransportButtons() {
-        buttonPlay.isEnabled = transportState != TransportState.PLAYING
-        buttonPause.isEnabled = transportState == TransportState.PLAYING
+        val playing = transportState == TransportState.PLAYING
+        buttonPlay.isEnabled = true
         buttonStop.isEnabled = transportState != TransportState.STOPPED
-        // Lecture : filigrane jaune à l'arrêt, fond jaune clair en lecture
-        // (même logique que le bouton d'enregistrement).
+        buttonPlay.text = getString(if (playing) R.string.transport_pause else R.string.transport_play)
+        buttonPlay.textSize = if (playing) 11f else 20f
+        buttonPlay.contentDescription = getString(
+            when (transportState) {
+                TransportState.PLAYING -> R.string.cd_pause
+                TransportState.PAUSED -> R.string.cd_resume
+                TransportState.STOPPED -> R.string.cd_play
+            },
+        )
         buttonPlay.backgroundTintList = null
         buttonPlay.background = AppCompatResources.getDrawable(
             this,
-            if (transportState == TransportState.PLAYING) {
-                R.drawable.bg_button_play
-            } else {
-                R.drawable.bg_button_play_idle
-            },
+            if (playing) R.drawable.bg_button_play else R.drawable.bg_button_play_idle,
         )
-        buttonPlay.setTextColor(
-            if (transportState == TransportState.PLAYING) Color.BLACK else Color.WHITE,
-        )
+        buttonPlay.setTextColor(if (playing) Color.BLACK else Color.WHITE)
     }
 
     private fun updateRecordButton() {
@@ -427,14 +425,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmClearPattern() {
+        val pattern = patterns[currentPatternIndex]
+        val delete = pattern.isEmpty()
+        if (delete && patterns.size == 1) {
+            Toast.makeText(this, R.string.last_pattern_error, Toast.LENGTH_SHORT).show()
+            return
+        }
         AlertDialog.Builder(this)
-            .setTitle(R.string.clear_pattern_title)
-            .setMessage(R.string.clear_pattern_message)
+            .setTitle(if (delete) R.string.delete_pattern_title else R.string.clear_pattern_title)
+            .setMessage(
+                if (delete) {
+                    getString(R.string.delete_pattern_message, currentPatternIndex + 1)
+                } else {
+                    getString(R.string.clear_pattern_message)
+                },
+            )
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                onStopClicked()
-                sequencerView.clearPattern()
-                uploadPattern()
-                scheduleSave()
+                if (delete) {
+                    deleteCurrentPattern()
+                } else {
+                    onStopClicked()
+                    sequencerView.clearPattern()
+                    uploadPattern()
+                    updatePatternBar()
+                    scheduleSave()
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -443,16 +458,34 @@ class MainActivity : AppCompatActivity() {
     // --- Patterns ---
 
     private fun selectPattern(index: Int) {
-        if (index == currentPatternIndex) return
+        if (index !in patterns.indices || index == currentPatternIndex) return
         currentPatternIndex = index
+        onCurrentPatternChanged()
+    }
+
+    private fun addPattern() {
+        val current = patterns[currentPatternIndex]
+        val pattern = Pattern(sequencerInstruments.map { it.id })
+        pattern.setTimeSignature(current.numerator, current.denominator, current.bars)
+        val index = currentPatternIndex + 1
+        patterns.add(index, pattern)
+        currentPatternIndex = index
+        onCurrentPatternChanged()
+    }
+
+    private fun deleteCurrentPattern() {
+        if (patterns.size <= 1) return
+        patterns.removeAt(currentPatternIndex)
+        currentPatternIndex = minOf(currentPatternIndex, patterns.lastIndex)
+        onCurrentPatternChanged()
+    }
+
+    private fun onCurrentPatternChanged() {
         sequencerView.setPattern(
             patterns[currentPatternIndex],
             sequencerInstruments.map { it.name },
         )
         if (transportState == TransportState.PLAYING) {
-            // La lecture continue : le pattern courant joue jusqu'à la fin de
-            // la boucle, puis le nouveau prend le relais (bascule dans le
-            // callback audio, sample-accurate).
             queuePatternUpload()
             patternSwitchPending = true
         } else {
@@ -495,18 +528,29 @@ class MainActivity : AppCompatActivity() {
         val pattern = patterns[currentPatternIndex]
         audioEngine.setMetronomeSignature(pattern.numerator, pattern.denominator)
         buttonPatternName.text = getString(R.string.pattern_name_format, currentPatternIndex + 1)
+        updateClearPatternDescription()
         buttonSignature.text = getString(
             R.string.signature_format, pattern.numerator, pattern.denominator,
         )
         buttonBpm.text = getString(R.string.sequencer_tempo_format, currentBpm)
     }
 
+    private fun updateClearPatternDescription() {
+        buttonClearPattern.contentDescription = getString(
+            if (patterns[currentPatternIndex].isEmpty()) {
+                R.string.cd_delete_pattern
+            } else {
+                R.string.cd_clear_pattern
+            },
+        )
+    }
+
     private fun showPatternListDialog() {
         AlertDialog.Builder(this)
             .setTitle(R.string.pattern_dialog_title)
-            .setItems(Array(PATTERN_COUNT) {
+            .setItems(patterns.indices.map {
                 getString(R.string.pattern_name_format, it + 1)
-            }) { _, which -> selectPattern(which) }
+            }.toTypedArray()) { _, which -> selectPattern(which) }
             .show()
     }
 
@@ -640,8 +684,13 @@ class MainActivity : AppCompatActivity() {
         val index = sequencerInstruments.indexOfFirst { it.id == instrument.id }
         if (index < 0) return
         pattern.setVelocity(step, index, velocity)
-        audioEngine.setStepNote(step, instrument.id, velocity)
+        if (patternSwitchPending) {
+            audioEngine.setPendingStepNote(step, instrument.id, velocity)
+        } else {
+            audioEngine.setStepNote(step, instrument.id, velocity)
+        }
         sequencerView.refreshStep(step)
+        updateClearPatternDescription()
         scheduleSave()
     }
 
@@ -658,6 +707,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreOrLoadDemo() {
         val saved = PatternStore.read(storeFile)
+        if (saved != null) {
+            patterns = MutableList(saved.patternCount.coerceAtLeast(1)) { Pattern(emptyList()) }
+            currentPatternIndex = saved.currentIndex.coerceIn(0, patterns.lastIndex)
+            currentBpm = saved.bpm.coerceIn(MIN_BPM, MAX_BPM)
+            audioEngine.setTempo(currentBpm.toFloat())
+        }
         // Le chemin sauvegardé peut être relatif à filesDir (nouveau format)
         // ou un simple nom de dossier (ancien format) : on essaie les deux,
         // puis on re-valide avec findKitDir (kits imbriqués).
@@ -670,9 +725,6 @@ class MainActivity : AppCompatActivity() {
         if (savedKitDir != null) loadKit(savedKitDir) else loadDemoKit()
         if (saved != null) {
             PatternStore.apply(saved, patterns)
-            currentPatternIndex = saved.currentIndex.coerceIn(0, PATTERN_COUNT - 1)
-            currentBpm = saved.bpm.coerceIn(MIN_BPM, MAX_BPM)
-            audioEngine.setTempo(currentBpm.toFloat())
             bindCurrentPattern()
             updatePatternBar()
         }
@@ -902,7 +954,6 @@ class MainActivity : AppCompatActivity() {
         private const val DEMO_KIT_NAME = "demo"
         private const val DRUMKIT_XML = "drumkit.xml"
         private const val MAX_KIT_DEPTH = 3
-        private const val PATTERN_COUNT = 8
         private const val DEFAULT_BPM = 120
         private const val MIN_BPM = 40
         private const val MAX_BPM = 240

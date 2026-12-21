@@ -73,6 +73,15 @@ class Pattern(instrumentIds: List<Int>) {
         }
     }
 
+    fun isEmpty(): Boolean {
+        for (step in grid.indices) {
+            for (velocity in grid[step]) {
+                if (velocity > 0f) return false
+            }
+        }
+        return true
+    }
+
     /**
      * Change le kit sous-jacent en conservant les notes : comme dans Hydrogen,
      * une note est attachée à la POSITION de l'instrument, pas à son identité.

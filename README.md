@@ -56,13 +56,15 @@ Lots à venir :
 
 ## Limites connues du lot 2
 
-- **8 patterns** sélectionnables dans la barre du haut (flèches ou menu) ;
-  le mode chanson qui les enchaînera arrive au lot 3.
-- **Pas de persistance disque** : les patterns sont perdus au relancement de
-  l'app. En revanche ils sont **conservés lors d'un changement de kit** : comme
-  dans Hydrogen, une note est attachée à la *position* de l'instrument (changer
-  de kit change les sons, pas le rythme) ; les colonnes au-delà du nouveau
-  nombre d'instruments sont tronquées.
+- **Patterns dynamiques** : un pattern au premier lancement, avec ajout et
+  suppression dans la barre du haut ; le mode chanson qui les enchaînera arrive
+  au lot 3. Les anciennes sauvegardes sont restaurées avec leur nombre de
+  patterns d'origine.
+- **Persistance locale** : les patterns, le tempo, le pattern courant et le
+  dernier kit sont restaurés au relancement. Ils sont aussi **conservés lors
+  d'un changement de kit** : comme dans Hydrogen, une note est attachée à la
+  *position* de l'instrument (changer de kit change les sons, pas le rythme) ;
+  les colonnes au-delà du nouveau nombre d'instruments sont tronquées.
 - **Importer un kit interrompt puis reprend automatiquement la lecture** si
   elle était en cours (redémarrage au début du pattern, avec le nouveau kit).
 - Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
@@ -76,6 +78,20 @@ Lots à venir :
 - **Enregistrement quantifié** : armez le bouton ● puis frappez les pads pendant
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
+
+## Correctifs 0.5.5
+
+- **Play/Pause fusionnés** : un seul bouton affiche ▶ avec filigrane jaune hors
+  lecture et ❚❚ avec fond jaune pendant la lecture ; Stop et Record restent
+  indépendants. Signature et tempo sont déplacés dans la barre de transport.
+- **Patterns à la demande** : la liste commence avec un pattern, le bouton +
+  insère un pattern vide après le courant en reprenant sa signature, et ✕ efface
+  les notes ou supprime le pattern s'il est déjà vide. Le dernier pattern ne
+  peut pas être supprimé. La taille de la liste est persistée sans changer le
+  format de sauvegarde.
+- **Métronome limité à la lecture** : suppression du clic libre lorsque le
+  transport est arrêté ou en pause ; le clic en cours est également coupé à la
+  pause et au stop.
 
 ## Correctifs 0.5.4
 
@@ -144,8 +160,8 @@ Lots à venir :
 ## Interface (depuis la 0.5.0)
 
 - **Orientation libre** : une barre unique en paysage, deux barres en portrait
-  (transport, puis pattern/signature/tempo). Boutons de transport personnalisés
-  à coins arrondis, enregistrement sur fond rouge.
+  (transport/signature/tempo, puis sélection des patterns). Boutons de transport
+  personnalisés à coins arrondis, enregistrement sur fond rouge.
 - **Effacer** : croix ✕ à côté du sélecteur de pattern (avec confirmation).
 - **Playhead synchronisé** image par image (Choreographer), sans rebind.
 - **Pinch-to-zoom horizontal** sur la grille (16 étapes visibles par défaut).

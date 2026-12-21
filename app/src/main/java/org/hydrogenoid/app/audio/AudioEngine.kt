@@ -107,8 +107,8 @@ class AudioEngine(sampleRate: Int) {
 
     // --- Métronome ---
     // Clic synthétisé dans le moteur (aucun sample à charger), accentué sur le
-    // premier temps de chaque mesure. Calé sur le transport en lecture, libre
-    // sinon. La durée d'un temps dépend de la signature (numerator/denominator).
+    // premier temps de chaque mesure et actif uniquement pendant la lecture.
+    // La durée d'un temps dépend de la signature (numerator/denominator).
 
     fun setMetronome(enabled: Boolean) = nativeSetMetronome(handle, enabled)
 

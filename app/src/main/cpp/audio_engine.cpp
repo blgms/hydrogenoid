@@ -320,15 +320,6 @@ public:
                     framesToNextStep_ += stepFrames_;
                 }
                 framesToNextStep_ -= 1.0f;
-            } else if (metronomeEnabled_) {
-                // Métronome libre (transport arrêté ou en pause) : un clic par
-                // temps, accent sur le premier temps de chaque mesure.
-                metroFreeFrames_ -= 1.0f;
-                if (metroFreeFrames_ <= 0.0f) {
-                    startClickLocked(metroFreeBeat_ == 0);
-                    metroFreeBeat_ = (metroFreeBeat_ + 1) % metronomeNumerator_;
-                    metroFreeFrames_ += stepFrames_ * metronomeBeatSteps_;
-                }
             }
 
             float left = 0.0f;
@@ -396,14 +387,11 @@ public:
     bool metronomeEnabled_ = false;
     int metronomeBeatSteps_ = 4;
     int metronomeMeasureSteps_ = 16;
-    int metronomeNumerator_ = 4;
     std::vector<float> clickAccent_;
     std::vector<float> clickNormal_;
     const float* metroData_ = nullptr;
     int32_t metroFrameCount_ = 0;
     float metroPosition_ = 0.0f;
-    float metroFreeFrames_ = 0.0f;
-    int metroFreeBeat_ = 0;
 };
 
 Engine* fromHandle(jlong handle) {
@@ -651,9 +639,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronome(JNIEnv*, jclass, j
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     engine->metronomeEnabled_ = enabled == JNI_TRUE;
-    // Réinitialise le métronome libre : premier clic accentué immédiat.
-    engine->metroFreeBeat_ = 0;
-    engine->metroFreeFrames_ = 0.0f;
+    if (!engine->metronomeEnabled_) engine->metroData_ = nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -665,10 +651,8 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronomeSignature(JNIEnv*, 
     // Une étape = une double-croche : un temps vaut 16/denominator étapes.
     const int beatSteps = denominator > 0 ? 16 / denominator : 4;
     engine->metronomeBeatSteps_ = std::max(1, beatSteps);
-    engine->metronomeNumerator_ = std::max(1, (int) numerator);
-    engine->metronomeMeasureSteps_ = engine->metronomeNumerator_ * engine->metronomeBeatSteps_;
-    engine->metroFreeBeat_ = 0;
-    engine->metroFreeFrames_ = 0.0f;
+    const int measureNumerator = std::max(1, (int) numerator);
+    engine->metronomeMeasureSteps_ = measureNumerator * engine->metronomeBeatSteps_;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -694,6 +678,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativePauseSequencer(JNIEnv*, jclass,
     if (!engine->playing_) return;
     engine->playing_ = false;
     engine->paused_ = true;
+    engine->metroData_ = nullptr;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -702,6 +687,7 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, 
     std::lock_guard<std::mutex> lock(engine->mutex_);
     engine->playing_ = false;
     engine->paused_ = false;
+    engine->metroData_ = nullptr;
     engine->hasPendingPattern_ = false;
     engine->currentStep_ = 0;
     engine->currentStepUi_ = -1;
