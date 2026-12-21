@@ -61,7 +61,8 @@ Lots à venir :
 - **Pas de persistance disque** : les patterns sont perdus au relancement de
   l'app. En revanche ils sont **conservés lors d'un changement de kit** (notes
   remappées par nom d'instrument, signature et longueur conservées).
-- **Importer un kit arrête la lecture** (le temps de charger les samples).
+- **Importer un kit interrompt puis reprend automatiquement la lecture** si
+  elle était en cours (redémarrage au début du pattern, avec le nouveau kit).
 - Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
   (192 étapes max), une note par instrument et par étape.
 - Pas de **swing**.

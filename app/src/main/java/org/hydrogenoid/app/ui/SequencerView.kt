@@ -181,7 +181,12 @@ class SequencerView @JvmOverloads constructor(
         hideVelocityPanel()
     }
 
-    fun refresh() = adapter.notifyDataSetChanged()
+    fun refresh() {
+        // Après un changement de signature/longueur, la sélection courante peut
+        // pointer hors des nouvelles bornes : on ferme le panneau vélocité.
+        hideVelocityPanel()
+        adapter.notifyDataSetChanged()
+    }
 
     fun refreshStep(step: Int) {
         if (step >= 0 && step < adapter.itemCount) adapter.notifyItemChanged(step)

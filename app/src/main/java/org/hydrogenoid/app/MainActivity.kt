@@ -493,8 +493,11 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             val kit = xmlFile.inputStream().use { DrumkitParser().parse(it) }
+            // Mémoriser l'état de lecture pour une reprise automatique après
+            // le chargement du nouveau kit.
+            val resumePlayback = transportState == TransportState.PLAYING
             // Arrêter le transport AVANT de remplacer les samples : les voix en
-            // cours pointing vers les anciens buffers, les libérer pendant la
+            // cours pointent vers les anciens buffers ; les libérer pendant la
             // lecture produirait du bruit (voire un crash natif).
             onStopClicked()
             val errors = audioEngine.loadDrumkit(kit, kitDir)
@@ -514,6 +517,15 @@ class MainActivity : AppCompatActivity() {
             bindCurrentPattern()
             updatePatternBar()
             updateTransportButtons()
+
+            if (resumePlayback) {
+                // bindCurrentPattern a déjà uploadé le pattern remappé :
+                // on relance la lecture depuis le début avec le nouveau kit.
+                audioEngine.startSequencer()
+                transportState = TransportState.PLAYING
+                startTransportPolling()
+                updateTransportButtons()
+            }
 
             if (errors.isNotEmpty()) {
                 Toast.makeText(
