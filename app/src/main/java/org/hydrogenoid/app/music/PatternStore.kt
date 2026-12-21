@@ -17,7 +17,7 @@ data class SavedPatterns(
 
 /**
  * Sauvegarde locale des patterns dans un fichier texte dédié de l'app.
- * Format volontairement distinct du .h2song (lot 4) : aucun conflit.
+ * Format volontairement distinct du .h2song (lot 5) : aucun conflit.
  * Pur Kotlin, testable sur JVM.
  */
 object PatternStore {

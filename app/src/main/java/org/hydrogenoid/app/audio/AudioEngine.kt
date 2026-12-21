@@ -105,6 +105,31 @@ class AudioEngine(sampleRate: Int) {
     /** Vrai tant que la bascule en fin de boucle n'a pas encore eu lieu. */
     fun hasPendingPattern(): Boolean = nativeHasPendingPattern(handle)
 
+    // --- Mode chanson ---
+
+    fun setSongMode(enabled: Boolean) = nativeSetSongMode(handle, enabled)
+
+    fun clearSong() = nativeClearSong(handle)
+
+    fun setSongSegmentCount(count: Int) = nativeSetSongSegmentCount(handle, count)
+
+    fun setSongSegmentInfo(
+        segmentIndex: Int,
+        repetitions: Int,
+        totalSteps: Int,
+        numerator: Int,
+        denominator: Int,
+    ) = nativeSetSongSegmentInfo(
+        handle, segmentIndex, repetitions, totalSteps, numerator, denominator,
+    )
+
+    fun setSongStepNote(segmentIndex: Int, step: Int, instrumentId: Int, velocity: Float) =
+        nativeSetSongStepNote(handle, segmentIndex, step, instrumentId, velocity)
+
+    fun songSegmentIndex(): Int = nativeGetSongSegmentIndex(handle)
+
+    fun songRepetitionIndex(): Int = nativeGetSongRepetitionIndex(handle)
+
     // --- Métronome ---
     // Clic synthétisé dans le moteur (aucun sample à charger), accentué sur le
     // premier temps de chaque mesure et actif uniquement pendant la lecture.
@@ -167,6 +192,26 @@ class AudioEngine(sampleRate: Int) {
     private external fun nativeCommitPendingPattern(handle: Long)
     private external fun nativeCancelPendingPattern(handle: Long)
     private external fun nativeHasPendingPattern(handle: Long): Boolean
+    private external fun nativeSetSongMode(handle: Long, enabled: Boolean)
+    private external fun nativeClearSong(handle: Long)
+    private external fun nativeSetSongSegmentCount(handle: Long, count: Int)
+    private external fun nativeSetSongSegmentInfo(
+        handle: Long,
+        segmentIndex: Int,
+        repetitions: Int,
+        totalSteps: Int,
+        numerator: Int,
+        denominator: Int,
+    )
+    private external fun nativeSetSongStepNote(
+        handle: Long,
+        segmentIndex: Int,
+        step: Int,
+        instrumentId: Int,
+        velocity: Float,
+    )
+    private external fun nativeGetSongSegmentIndex(handle: Long): Int
+    private external fun nativeGetSongRepetitionIndex(handle: Long): Int
     private external fun nativeSetMetronome(handle: Long, enabled: Boolean)
     private external fun nativeSetMetronomeSignature(handle: Long, numerator: Int, denominator: Int)
     private external fun nativeStartSequencer(handle: Long)

@@ -54,6 +54,16 @@ struct Step {
     float velocities[kMaxInstruments];
 };
 
+struct SongSegment {
+    Step steps[kMaxSteps];
+    int totalSteps = 0;
+    int repetitions = 1;
+    int numerator = 4;
+    int denominator = 4;
+};
+
+constexpr int kMaxSongSegments = 128;
+
 // Lecteur WAV minimal : PCM 16/24/32 bits et float 32 bits, mono ou stéréo
 // (downmix en mono), ré-échantillonné linéairement vers le taux du flux.
 class WavLoader {
@@ -216,6 +226,61 @@ public:
         return sampleRate_ * 60.0f / (bpm * 4.0f);
     }
 
+    void setMetronomeSignatureLocked(int numerator, int denominator) {
+        const int beatSteps = denominator > 0 ? 16 / denominator : 4;
+        metronomeBeatSteps_ = std::max(1, beatSteps);
+        metronomeMeasureSteps_ = std::max(1, numerator) * metronomeBeatSteps_;
+    }
+
+    bool loadSongSegmentLocked(int index) {
+        if (index < 0 || index >= (int) songSegments_.size() ||
+            songSegments_[index].totalSteps <= 0) return false;
+        const SongSegment& segment = songSegments_[index];
+        memcpy(steps_, segment.steps, sizeof(steps_));
+        totalSteps_ = segment.totalSteps;
+        songSegmentIndex_ = index;
+        songRepetitionIndex_ = 0;
+        currentStep_ = 0;
+        currentStepUi_ = -1;
+        setMetronomeSignatureLocked(segment.numerator, segment.denominator);
+        return true;
+    }
+
+    void advanceSongLocked() {
+        if (songSegments_.empty()) {
+            playing_ = false;
+            paused_ = false;
+            songEnded_ = true;
+            currentStepUi_ = -1;
+            metroData_ = nullptr;
+            return;
+        }
+        const SongSegment& segment = songSegments_[songSegmentIndex_];
+        if (songRepetitionIndex_ + 1 < segment.repetitions) {
+            songRepetitionIndex_++;
+            currentStep_ = 0;
+            currentStepUi_ = -1;
+            return;
+        }
+        if (songSegmentIndex_ + 1 < (int) songSegments_.size()) {
+            if (!loadSongSegmentLocked(songSegmentIndex_ + 1)) {
+                playing_ = false;
+                paused_ = false;
+                songEnded_ = true;
+                currentStepUi_ = -1;
+                metroData_ = nullptr;
+            }
+            return;
+        }
+        playing_ = false;
+        paused_ = false;
+        songEnded_ = true;
+        currentStep_ = 0;
+        currentStepUi_ = -1;
+        framesToNextStep_ = 0.0f;
+        metroData_ = nullptr;
+    }
+
     // Déclenche une note ; mutex_ doit être tenu par l'appelant.
     void triggerLocked(int instrumentId, float velocity) {
         if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
@@ -311,11 +376,15 @@ public:
                     fireStepLocked(currentStep_);
                     currentStepUi_ = currentStep_;
                     currentStep_ = (currentStep_ + 1) % totalSteps_;
-                    if (currentStep_ == 0 && hasPendingPattern_) {
-                        // Fin de boucle : le pattern en attente devient actif.
-                        memcpy(steps_, pendingSteps_, sizeof(steps_));
-                        totalSteps_ = pendingTotalSteps_;
-                        hasPendingPattern_ = false;
+                    if (currentStep_ == 0) {
+                        if (songMode_) {
+                            advanceSongLocked();
+                        } else if (hasPendingPattern_) {
+                            // Fin de boucle : le pattern en attente devient actif.
+                            memcpy(steps_, pendingSteps_, sizeof(steps_));
+                            totalSteps_ = pendingTotalSteps_;
+                            hasPendingPattern_ = false;
+                        }
                     }
                     framesToNextStep_ += stepFrames_;
                 }
@@ -374,6 +443,11 @@ public:
     Step pendingSteps_[kMaxSteps];
     int pendingTotalSteps_ = 0;
     bool hasPendingPattern_ = false;
+    bool songMode_ = false;
+    std::vector<SongSegment> songSegments_;
+    int songSegmentIndex_ = 0;
+    int songRepetitionIndex_ = 0;
+    bool songEnded_ = false;
     bool playing_ = false;
     bool paused_ = false;
     int currentStep_ = 0;
@@ -634,6 +708,115 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeHasPendingPattern(JNIEnv*, jcla
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetSongMode(JNIEnv*, jclass, jlong handle,
+                                                             jboolean enabled) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->songMode_ = enabled == JNI_TRUE;
+    engine->hasPendingPattern_ = false;
+    engine->songSegmentIndex_ = 0;
+    engine->songRepetitionIndex_ = 0;
+    engine->songEnded_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearSong(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    engine->songSegments_.clear();
+    engine->songSegmentIndex_ = 0;
+    engine->songRepetitionIndex_ = 0;
+    engine->songEnded_ = false;
+    if (engine->songMode_) {
+        engine->playing_ = false;
+        engine->paused_ = false;
+        engine->metroData_ = nullptr;
+        engine->totalSteps_ = 0;
+        engine->currentStep_ = 0;
+        engine->currentStepUi_ = -1;
+        engine->framesToNextStep_ = 0.0f;
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetSongSegmentCount(JNIEnv*, jclass, jlong handle,
+                                                                     jint count) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    const int safeCount = std::min(kMaxSongSegments, std::max(0, (int) count));
+    engine->songSegments_.resize(safeCount);
+    engine->songSegmentIndex_ = 0;
+    engine->songRepetitionIndex_ = 0;
+    engine->songEnded_ = false;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetSongSegmentInfo(
+    JNIEnv*, jclass, jlong handle, jint segmentIndex, jint repetitions, jint totalSteps,
+    jint numerator, jint denominator) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (segmentIndex < 0 || segmentIndex >= (int) engine->songSegments_.size()) return;
+    SongSegment& segment = engine->songSegments_[segmentIndex];
+    for (auto& step : segment.steps) step.count = 0;
+    segment.repetitions = std::min(16, std::max(1, (int) repetitions));
+    segment.totalSteps = std::min(kMaxSteps, std::max(0, (int) totalSteps));
+    segment.numerator = std::max(1, (int) numerator);
+    segment.denominator = (denominator == 4 || denominator == 8 || denominator == 16)
+        ? (int) denominator : 4;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetSongStepNote(
+    JNIEnv*, jclass, jlong handle, jint segmentIndex, jint step, jint instrumentId,
+    jfloat velocity) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (segmentIndex < 0 || segmentIndex >= (int) engine->songSegments_.size()) return;
+    SongSegment& segment = engine->songSegments_[segmentIndex];
+    if (step < 0 || step >= segment.totalSteps || step >= kMaxSteps) return;
+    if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+    Step& s = segment.steps[step];
+    int index = -1;
+    for (int i = 0; i < s.count; i++) {
+        if (s.instruments[i] == instrumentId) { index = i; break; }
+    }
+    if (velocity <= 0.0f) {
+        if (index >= 0) {
+            s.instruments[index] = s.instruments[s.count - 1];
+            s.velocities[index] = s.velocities[s.count - 1];
+            s.count--;
+        }
+        return;
+    }
+    if (index >= 0) {
+        s.velocities[index] = velocity;
+    } else if (s.count < kMaxInstruments) {
+        s.instruments[s.count] = instrumentId;
+        s.velocities[s.count] = velocity;
+        s.count++;
+    }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetSongSegmentIndex(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->songMode_ || engine->songEnded_ || engine->songSegments_.empty() ||
+        (!engine->playing_ && !engine->paused_)) return -1;
+    return engine->songSegmentIndex_;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_hydrogenoid_app_audio_AudioEngine_nativeGetSongRepetitionIndex(JNIEnv*, jclass, jlong handle) {
+    Engine* engine = fromHandle(handle);
+    std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (!engine->songMode_ || engine->songEnded_ || engine->songSegments_.empty() ||
+        (!engine->playing_ && !engine->paused_)) return -1;
+    return engine->songRepetitionIndex_;
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronome(JNIEnv*, jclass, jlong handle,
                                                               jboolean enabled) {
     Engine* engine = fromHandle(handle);
@@ -648,17 +831,24 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeSetMetronomeSignature(JNIEnv*, 
                                                                        jint denominator) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
-    // Une étape = une double-croche : un temps vaut 16/denominator étapes.
-    const int beatSteps = denominator > 0 ? 16 / denominator : 4;
-    engine->metronomeBeatSteps_ = std::max(1, beatSteps);
-    const int measureNumerator = std::max(1, (int) numerator);
-    engine->metronomeMeasureSteps_ = measureNumerator * engine->metronomeBeatSteps_;
+    engine->setMetronomeSignatureLocked((int) numerator, (int) denominator);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_hydrogenoid_app_audio_AudioEngine_nativeStartSequencer(JNIEnv*, jclass, jlong handle) {
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
+    if (engine->songMode_) {
+        if (engine->songSegments_.empty()) return;
+        if (!engine->paused_) {
+            engine->songEnded_ = false;
+            if (!engine->loadSongSegmentLocked(0)) return;
+            engine->framesToNextStep_ = 0.0f;
+        }
+        engine->playing_ = true;
+        engine->paused_ = false;
+        return;
+    }
     if (engine->totalSteps_ <= 0) return;
     if (!engine->paused_) {
         // Démarrage depuis l'arrêt : on repart du début.
@@ -689,6 +879,9 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeStopSequencer(JNIEnv*, jclass, 
     engine->paused_ = false;
     engine->metroData_ = nullptr;
     engine->hasPendingPattern_ = false;
+    engine->songSegmentIndex_ = 0;
+    engine->songRepetitionIndex_ = 0;
+    engine->songEnded_ = false;
     engine->currentStep_ = 0;
     engine->currentStepUi_ = -1;
     engine->framesToNextStep_ = 0.0f;

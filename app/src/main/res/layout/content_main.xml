@@ -15,12 +15,10 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
-        <TextView
-            android:id="@+id/chansonPlaceholder"
+        <FrameLayout
+            android:id="@+id/chansonContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="@string/chanson_placeholder"
             android:visibility="gone" />
 
         <FrameLayout
