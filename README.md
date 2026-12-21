@@ -76,6 +76,18 @@ Lots à venir :
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
   mesure). Armer l'enregistrement à l'arrêt démarre la lecture.
 
+## Correctifs 0.5.1
+
+- **Rotation** : le kit courant est restauré via son chemin relatif complet
+  (les .h2drumkit imbriqués dans un sous-dossier ne rebasculent plus sur le kit
+  démo).
+- **Thème forcé sombre** et tint Material neutralisé sur les boutons de
+  transport : fini le fond violet du bouton d'enregistrement (neutre désarmé,
+  rouge armé) et les inscriptions invisibles.
+- Pictogrammes de transport agrandis (20sp), indications **L / R** autour des
+  potentiomètres de pan, effets COMP/SAT/REV déplacés sous le pan et au-dessus
+  de Solo/Mute, rayons de coins réduits hors barres supérieures (pads, strips).
+
 ## Interface (depuis la 0.5.0)
 
 - **Orientation libre** : une barre unique en paysage, deux barres en portrait

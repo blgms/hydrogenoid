@@ -9,6 +9,9 @@
         android:id="@+id/padButton"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@drawable/bg_button_small"
+        android:backgroundTint="@null"
+        android:textColor="#FFFFFF"
         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
 </org.hydrogenoid.app.ui.SquareFrameLayout>

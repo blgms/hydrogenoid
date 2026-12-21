@@ -8,30 +8,6 @@
     android:orientation="vertical"
     android:padding="4dp">
 
-    <Button
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:enabled="false"
-        android:minHeight="26dp"
-        android:text="@string/fx_comp"
-        android:textSize="9sp" />
-
-    <Button
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:enabled="false"
-        android:minHeight="26dp"
-        android:text="@string/fx_sat"
-        android:textSize="9sp" />
-
-    <Button
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:enabled="false"
-        android:minHeight="26dp"
-        android:text="@string/fx_rev"
-        android:textSize="9sp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -51,11 +27,64 @@
             android:layout_weight="1" />
     </LinearLayout>
 
-    <org.hydrogenoid.app.ui.KnobView
-        android:id="@+id/mixerPan"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
-        android:layout_gravity="center" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/pan_left"
+            android:textColor="#999999"
+            android:textSize="10sp" />
+
+        <org.hydrogenoid.app.ui.KnobView
+            android:id="@+id/mixerPan"
+            android:layout_width="52dp"
+            android:layout_height="52dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/pan_right"
+            android:textColor="#999999"
+            android:textSize="10sp" />
+    </LinearLayout>
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_button_small"
+        android:backgroundTint="@null"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_comp"
+        android:textColor="#FFFFFF"
+        android:textSize="9sp" />
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_button_small"
+        android:backgroundTint="@null"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_sat"
+        android:textColor="#FFFFFF"
+        android:textSize="9sp" />
+
+    <Button
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_button_small"
+        android:backgroundTint="@null"
+        android:enabled="false"
+        android:minHeight="26dp"
+        android:text="@string/fx_rev"
+        android:textColor="#FFFFFF"
+        android:textSize="9sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -67,8 +96,10 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:background="@drawable/bg_button_small"
             android:minHeight="34dp"
             android:text="@string/mixer_solo"
+            android:textColor="#FFFFFF"
             android:textSize="12sp" />
 
         <Button
@@ -76,8 +107,10 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:background="@drawable/bg_button_small"
             android:minHeight="34dp"
             android:text="@string/mixer_mute"
+            android:textColor="#FFFFFF"
             android:textSize="12sp" />
     </LinearLayout>
 

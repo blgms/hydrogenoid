@@ -78,6 +78,7 @@ class MixerAdapter(private val listener: Listener) : RecyclerView.Adapter<Recycl
 
         fun bind() {
             label.text = "MASTER"
+            monoButton.setTextColor(Color.WHITE)
             volume.setRange(0f, 1.5f, 0.05f)
             volume.setValue(masterVolume)
             volume.onValueChange = { value ->
@@ -110,6 +111,8 @@ class MixerAdapter(private val listener: Listener) : RecyclerView.Adapter<Recycl
             val instrument = instruments[instrumentIndex]
             val state = stateOf(instrumentIndex)
             label.text = instrument.name
+            soloButton.setTextColor(Color.WHITE)
+            muteButton.setTextColor(Color.WHITE)
 
             volume.setRange(0f, 1.5f, 0.05f)
             volume.setValue(ValueSnap.snap(state.volume, 0f, 1.5f, 0.05f))

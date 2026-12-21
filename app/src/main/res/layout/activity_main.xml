@@ -14,7 +14,7 @@
 
         <Button
             android:id="@+id/buttonPlay"
-            style="@style/TransportButton"
+            style="@style/TransportIconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -23,7 +23,7 @@
 
         <Button
             android:id="@+id/buttonPause"
-            style="@style/TransportButton"
+            style="@style/TransportIconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -32,7 +32,7 @@
 
         <Button
             android:id="@+id/buttonStop"
-            style="@style/TransportButton"
+            style="@style/TransportIconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -41,7 +41,7 @@
 
         <Button
             android:id="@+id/buttonRecord"
-            style="@style/TransportButton"
+            style="@style/TransportIconButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"

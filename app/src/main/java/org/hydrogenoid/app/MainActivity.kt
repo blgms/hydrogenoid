@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var buttonBpm: Button
 
     private var currentKit: Drumkit? = null
-    private var currentKitDirName: String? = null
+    private var currentKitPath: String? = null
     private var sequencerInstruments: List<DrumkitInstrument> = emptyList()
     private var patterns: Array<Pattern> = Array(PATTERN_COUNT) { Pattern(emptyList()) }
     private var currentPatternIndex = 0
@@ -238,6 +238,14 @@ class MainActivity : AppCompatActivity() {
     // --- Transport ---
 
     private fun setupTransportButtons() {
+        // Le thème Material3 teint par défaut les fonds de boutons (violet) :
+        // on neutralise le tint pour laisser nos drawables parler.
+        listOf(
+            R.id.buttonPlay, R.id.buttonPause, R.id.buttonStop, R.id.buttonRecord,
+            R.id.buttonPatternPrev, R.id.buttonPatternName, R.id.buttonPatternNext,
+            R.id.buttonClearPattern, R.id.buttonSignature, R.id.buttonBpm,
+        ).forEach { id -> findViewById<Button>(id).backgroundTintList = null }
+
         buttonPlay.setOnClickListener { onPlayClicked() }
         buttonPause.setOnClickListener { onPauseClicked() }
         buttonStop.setOnClickListener { onStopClicked() }
@@ -308,6 +316,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateRecordButton() {
+        buttonRecord.backgroundTintList = null
         buttonRecord.background = AppCompatResources.getDrawable(
             this,
             if (recordArmed) R.drawable.bg_button_record else R.drawable.bg_button_rounded,
@@ -526,14 +535,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveState() {
-        PatternStore.save(storeFile, patterns, currentPatternIndex, currentBpm, currentKitDirName)
+        PatternStore.save(storeFile, patterns, currentPatternIndex, currentBpm, currentKitPath)
     }
 
     private fun restoreOrLoadDemo() {
         val saved = PatternStore.read(storeFile)
-        val savedKitDir = saved?.kitDirName
-            ?.let { File(filesDir, "$DRUMKITS_DIR/$it") }
-            ?.takeIf { File(it, DRUMKIT_XML).isFile }
+        // Le chemin sauvegardé peut être relatif à filesDir (nouveau format)
+        // ou un simple nom de dossier (ancien format) : on essaie les deux,
+        // puis on re-valide avec findKitDir (kits imbriqués).
+        val savedKitDir = saved?.kitDirName?.let { raw ->
+            listOf(File(filesDir, raw), File(filesDir, "$DRUMKITS_DIR/$raw"))
+                .firstOrNull { it.exists() }
+                ?.let { findKitDir(it) }
+                ?.takeIf { File(it, DRUMKIT_XML).isFile }
+        }
         if (savedKitDir != null) loadKit(savedKitDir) else loadDemoKit()
         if (saved != null) {
             PatternStore.apply(saved, patterns)
@@ -578,7 +593,10 @@ class MainActivity : AppCompatActivity() {
             onStopClicked()
             val errors = audioEngine.loadDrumkit(kit, kitDir)
             currentKit = kit
-            currentKitDirName = kitDir.name
+            // Chemin relatif à filesDir : un .h2drumkit contient souvent un
+            // sous-dossier, le simple nom ne suffirait pas à le restaurer.
+            currentKitPath = runCatching { kitDir.relativeTo(filesDir).path }
+                .getOrNull() ?: kitDir.name
             kitNameText.text = kit.name
             padsAdapter.instruments = kit.instruments
             mixerAdapter.instruments = kit.instruments

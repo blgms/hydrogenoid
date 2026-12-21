@@ -68,4 +68,6 @@
     <string name="fx_comp">COMP</string>
     <string name="fx_sat">SAT</string>
     <string name="fx_rev">REV</string>
+    <string name="pan_left">L</string>
+    <string name="pan_right">R</string>
 </resources>
