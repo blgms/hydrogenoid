@@ -41,6 +41,7 @@ struct Voice {
     float leftGain = 0.0f;
     float rightGain = 0.0f;
     bool active = false;
+    int instrumentId = -1; // instrument d'origine, pour le rechargement de kits
 };
 
 constexpr int kMaxSteps = 256;
@@ -235,6 +236,7 @@ public:
         voice.leftGain = baseGain * instrument.panL;
         voice.rightGain = baseGain * instrument.panR;
         voice.active = true;
+        voice.instrumentId = instrumentId;
     }
 
     void fireStepLocked(int step) {
@@ -363,6 +365,11 @@ Java_org_hydrogenoid_app_audio_AudioEngine_nativeClearInstrument(JNIEnv*, jclass
     Engine* engine = fromHandle(handle);
     std::lock_guard<std::mutex> lock(engine->mutex_);
     if (instrumentId < 0 || instrumentId >= kMaxInstruments) return;
+    // Les voix de cet instrument pointent vers ses samples : on les éteint
+    // AVANT de libérer les buffers, sinon lecture de mémoire libérée.
+    for (auto& voice : engine->voices_) {
+        if (voice.active && voice.instrumentId == instrumentId) voice.active = false;
+    }
     engine->instruments_[instrumentId] = Instrument();
 }
 

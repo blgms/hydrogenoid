@@ -104,6 +104,10 @@ class SequencerView @JvmOverloads constructor(
         val stepsRecycler = RecyclerView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             layoutManager = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+            // Le surlignage du pas de lecture notifie toutes les 60 ms : sans
+            // animator, pas d'animations concurrentes (crashs "Inconsistency
+            // detected" et scintillement du playhead).
+            itemAnimator = null
         }
         adapter = SequencerAdapter(
             cellHeight, columnWidth, headerHeight,

@@ -58,8 +58,10 @@ Lots à venir :
 
 - **8 patterns** sélectionnables dans la barre du haut (flèches ou menu) ;
   le mode chanson qui les enchaînera arrive au lot 3.
-- **Pas de persistance** : les patterns sont perdus au relancement de l'app ou
-  au changement de kit.
+- **Pas de persistance disque** : les patterns sont perdus au relancement de
+  l'app. En revanche ils sont **conservés lors d'un changement de kit** (notes
+  remappées par nom d'instrument, signature et longueur conservées).
+- **Importer un kit arrête la lecture** (le temps de charger les samples).
 - Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
   (192 étapes max), une note par instrument et par étape.
 - Pas de **swing**.

@@ -33,6 +33,7 @@ import org.hydrogenoid.app.drumkit.DrumkitParser
 import org.hydrogenoid.app.drumkit.KitArchiveExtractor
 import org.hydrogenoid.app.drumkit.PanMapping
 import org.hydrogenoid.app.music.Pattern
+import org.hydrogenoid.app.music.PatternRemapper
 import org.hydrogenoid.app.music.Quantizer
 import org.hydrogenoid.app.ui.MixerAdapter
 import org.hydrogenoid.app.ui.PadsAdapter
@@ -338,16 +339,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSignatureDialog() {
         val pattern = patterns[currentPatternIndex]
-        val numeratorSpinner = makeSpinner(
-            (1..Pattern.MAX_NUMERATOR).map { it.toString() }, pattern.numerator - 1,
-        )
-        val denominatorSpinner = makeSpinner(
-            Pattern.ALLOWED_DENOMINATORS.map { it.toString() },
-            Pattern.ALLOWED_DENOMINATORS.indexOf(pattern.denominator),
-        )
-        val barsSpinner = makeSpinner(
-            (1..Pattern.MAX_BARS).map { it.toString() }, pattern.bars - 1,
-        )
+        val numeratorSpinner = makeSpinner((1..Pattern.MAX_NUMERATOR).map { it.toString() })
+        val denominatorSpinner = makeSpinner(Pattern.ALLOWED_DENOMINATORS.map { it.toString() })
+        val barsSpinner = makeSpinner((1..Pattern.MAX_BARS).map { it.toString() })
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -363,22 +357,36 @@ class MainActivity : AppCompatActivity() {
                 text = getString(R.string.signature_bars_label); setPadding(8, 0, 0, 0)
             })
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.signature_dialog_title)
             .setView(row)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 onStopClicked()
-                pattern.setTimeSignature(
-                    numeratorSpinner.selectedItem.toString().toInt(),
-                    denominatorSpinner.selectedItem.toString().toInt(),
-                    barsSpinner.selectedItem.toString().toInt(),
-                )
+                // Lectures défensives : en cas de valeur illisible, on conserve
+                // la valeur actuelle plutôt que de tronquer le pattern.
+                val numerator = numeratorSpinner.selectedItem?.toString()?.toIntOrNull()
+                    ?: pattern.numerator
+                val denominator = denominatorSpinner.selectedItem?.toString()?.toIntOrNull()
+                    ?: pattern.denominator
+                val bars = barsSpinner.selectedItem?.toString()?.toIntOrNull()
+                    ?: pattern.bars
+                pattern.setTimeSignature(numerator, denominator, bars)
                 sequencerView.refresh()
                 uploadPattern()
                 updatePatternBar()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            .create()
+        // setSelection avant l'attachement à la fenêtre n'est pas fiable sur
+        // Spinner : on applique les sélections une fois le dialogue affiché.
+        dialog.setOnShowListener {
+            numeratorSpinner.setSelection(pattern.numerator - 1)
+            denominatorSpinner.setSelection(
+                Pattern.ALLOWED_DENOMINATORS.indexOf(pattern.denominator),
+            )
+            barsSpinner.setSelection(pattern.bars - 1)
+        }
+        dialog.show()
     }
 
     private fun showBpmDialog() {
@@ -436,14 +444,13 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun makeSpinner(values: List<String>, selectedIndex: Int): Spinner =
+    private fun makeSpinner(values: List<String>): Spinner =
         Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@MainActivity, android.R.layout.simple_spinner_item, values,
             ).apply {
                 setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
             }
-            setSelection(selectedIndex)
         }
 
     // --- Pads et enregistrement ---
@@ -486,20 +493,23 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             val kit = xmlFile.inputStream().use { DrumkitParser().parse(it) }
+            // Arrêter le transport AVANT de remplacer les samples : les voix en
+            // cours pointing vers les anciens buffers, les libérer pendant la
+            // lecture produirait du bruit (voire un crash natif).
+            onStopClicked()
             val errors = audioEngine.loadDrumkit(kit, kitDir)
             currentKit = kit
             kitNameText.text = kit.name
             padsAdapter.instruments = kit.instruments
             mixerAdapter.instruments = kit.instruments
 
-            sequencerInstruments = kit.instruments.take(Pattern.MAX_INSTRUMENTS)
-            patterns = Array(PATTERN_COUNT) {
-                Pattern(sequencerInstruments.map { instrument -> instrument.id })
-            }
-            currentPatternIndex = 0
-            audioEngine.stopSequencer()
-            transportState = TransportState.STOPPED
-            stopTransportPolling()
+            val newInstruments = kit.instruments.take(Pattern.MAX_INSTRUMENTS)
+            patterns = PatternRemapper.remap(
+                patterns,
+                sequencerInstruments.map { it.id to it.name },
+                newInstruments.map { it.id to it.name },
+            )
+            sequencerInstruments = newInstruments
             sequencerView.setPlayingStep(-1)
             bindCurrentPattern()
             updatePatternBar()
