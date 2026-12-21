@@ -56,35 +56,29 @@
     <Button
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_button_small"
-        android:backgroundTint="@null"
+        style="@style/SmallButton"
         android:enabled="false"
         android:minHeight="26dp"
         android:text="@string/fx_comp"
-        android:textColor="#FFFFFF"
-        android:textSize="9sp" />
+                android:textSize="9sp" />
 
     <Button
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_button_small"
-        android:backgroundTint="@null"
+        style="@style/SmallButton"
         android:enabled="false"
         android:minHeight="26dp"
         android:text="@string/fx_sat"
-        android:textColor="#FFFFFF"
-        android:textSize="9sp" />
+                android:textSize="9sp" />
 
     <Button
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_button_small"
-        android:backgroundTint="@null"
+        style="@style/SmallButton"
         android:enabled="false"
         android:minHeight="26dp"
         android:text="@string/fx_rev"
-        android:textColor="#FFFFFF"
-        android:textSize="9sp" />
+                android:textSize="9sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -96,22 +90,20 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/bg_button_small"
+            style="@style/SmallButton"
             android:minHeight="34dp"
             android:text="@string/mixer_solo"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+                        android:textSize="12sp" />
 
         <Button
             android:id="@+id/mixerMute"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/bg_button_small"
+            style="@style/SmallButton"
             android:minHeight="34dp"
             android:text="@string/mixer_mute"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+                        android:textSize="12sp" />
     </LinearLayout>
 
 </LinearLayout>

@@ -1,6 +1,7 @@
 package org.hydrogenoid.app
 
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
@@ -71,6 +72,8 @@ class MainActivity : AppCompatActivity() {
     private var currentKitPath: String? = null
     private var sequencerInstruments: List<DrumkitInstrument> = emptyList()
     private var patterns: Array<Pattern> = Array(PATTERN_COUNT) { Pattern(emptyList()) }
+    private var currentTab = TAB_PATTERN
+    private var stateRestored = false
     private var currentPatternIndex = 0
     private var transportState = TransportState.STOPPED
     private var currentBpm = DEFAULT_BPM
@@ -108,8 +111,27 @@ class MainActivity : AppCompatActivity() {
             if (uri != null) importKitArchive(uri)
         }
 
-    private val sequencerListener = object : SequencerView.Listener {
-        override fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float) {
+    private val mixerListener = object : MixerAdapter.Listener {
+        override fun onMasterVolume(volume: Float) {
+            audioEngine.setMasterVolume(volume)
+        }
+
+        override fun onMonoChanged(mono: Boolean) {
+            audioEngine.setMonoOutput(mono)
+        }
+
+        override fun onInstrumentChanged(instrumentIndex: Int) {
+            val instrument = currentKit?.instruments?.getOrNull(instrumentIndex) ?: return
+            val state = mixerAdapter.stateOf(instrumentIndex)
+            val (panL, panR) = PanMapping.toGains(state.pan)
+            audioEngine.setInstrumentParams(
+                instrument.id, state.volume, panL, panR, instrument.gain,
+                state.muted, state.soloed, instrument.applyVelocity,
+            )
+        }
+    }
+
+    private val sequencerListener = object : SequencerView.Listener {        override fun onNoteChanged(step: Int, instrumentIndex: Int, velocity: Float) {
             val pattern = patterns[currentPatternIndex]
             if (instrumentIndex in pattern.instrumentIds.indices) {
                 audioEngine.setStepNote(step, pattern.instrumentIds[instrumentIndex], velocity)
@@ -127,8 +149,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!::audioEngine.isInitialized) {
+            audioEngine = AudioEngine(detectSampleRate())
+            if (!audioEngine.start()) {
+                Toast.makeText(this, R.string.audio_start_error, Toast.LENGTH_LONG).show()
+            }
+            audioEngine.setTempo(currentBpm.toFloat())
+            padsAdapter = PadsAdapter { instrument, velocity -> onPadHit(instrument, velocity) }
+            mixerAdapter = MixerAdapter(mixerListener)
+            sequencerView = SequencerView(this).also { it.listener = sequencerListener }
+        }
         setContentView(R.layout.activity_main)
+        bindUi()
+        if (!stateRestored) {
+            stateRestored = true
+            restoreOrLoadDemo()
+        }
+    }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // L'activité n'est pas recréée (configChanges au manifeste) : le moteur
+        // audio et la lecture en cours survivent à la rotation. On ré-inflate
+        // le layout adapté à la nouvelle orientation et on rattache les vues.
+        setContentView(R.layout.activity_main)
+        bindUi()
+    }
+
+    /** Rattache les vues du layout courant aux contrôleurs existants. */
+    private fun bindUi() {
         kitNameText = findViewById(R.id.kitNameText)
         padsRecycler = findViewById(R.id.padsRecycler)
         padsContainer = findViewById(R.id.padsContainer)
@@ -145,42 +194,13 @@ class MainActivity : AppCompatActivity() {
         buttonSignature = findViewById(R.id.buttonSignature)
         buttonBpm = findViewById(R.id.buttonBpm)
 
-        audioEngine = AudioEngine(detectSampleRate())
-        if (!audioEngine.start()) {
-            Toast.makeText(this, R.string.audio_start_error, Toast.LENGTH_LONG).show()
-        }
-        audioEngine.setTempo(currentBpm.toFloat())
-
-        padsAdapter = PadsAdapter { instrument, velocity -> onPadHit(instrument, velocity) }
         padsRecycler.layoutManager = GridLayoutManager(this, PAD_COLUMNS)
         padsRecycler.adapter = padsAdapter
-
-        mixerAdapter = MixerAdapter(object : MixerAdapter.Listener {
-            override fun onMasterVolume(volume: Float) {
-                audioEngine.setMasterVolume(volume)
-            }
-
-            override fun onMonoChanged(mono: Boolean) {
-                audioEngine.setMonoOutput(mono)
-            }
-
-            override fun onInstrumentChanged(instrumentIndex: Int) {
-                val instrument = currentKit?.instruments?.getOrNull(instrumentIndex) ?: return
-                val state = mixerAdapter.stateOf(instrumentIndex)
-                val (panL, panR) = PanMapping.toGains(state.pan)
-                audioEngine.setInstrumentParams(
-                    instrument.id, state.volume, panL, panR, instrument.gain,
-                    state.muted, state.soloed, instrument.applyVelocity,
-                )
-            }
-        })
         mixerRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         mixerRecycler.adapter = mixerAdapter
 
-        sequencerView = SequencerView(this).also { view ->
-            sequencerContainer.addView(view)
-            view.listener = sequencerListener
-        }
+        (sequencerView.parent as? ViewGroup)?.removeView(sequencerView)
+        sequencerContainer.addView(sequencerView)
 
         setupTabs()
         setupTransportButtons()
@@ -195,7 +215,7 @@ class MainActivity : AppCompatActivity() {
         updateTransportButtons()
         updateRecordButton()
         updatePatternBar()
-        restoreOrLoadDemo()
+        showTab(currentTab)
     }
 
     override fun onPause() {
@@ -224,11 +244,12 @@ class MainActivity : AppCompatActivity() {
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
-        showTab(TAB_PATTERN)
-        tabLayout.getTabAt(TAB_PATTERN)?.select()
+        showTab(currentTab)
+        tabLayout.getTabAt(currentTab)?.select()
     }
 
     private fun showTab(tab: Int) {
+        currentTab = tab
         padsContainer.visibility = if (tab == TAB_PADS) View.VISIBLE else View.GONE
         sequencerContainer.visibility = if (tab == TAB_PATTERN) View.VISIBLE else View.GONE
         chansonPlaceholder.visibility = if (tab == TAB_SONG) View.VISIBLE else View.GONE
@@ -293,6 +314,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onStopClicked() {
+        // Stop désarme aussi l'enregistrement.
+        if (recordArmed) {
+            recordArmed = false
+            updateRecordButton()
+        }
         if (transportState == TransportState.STOPPED) return
         audioEngine.stopSequencer()
         transportState = TransportState.STOPPED
@@ -302,11 +328,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onRecordClicked() {
+        // Arme/désarme uniquement : la lecture se lance avec le bouton Play.
         recordArmed = !recordArmed
         updateRecordButton()
-        if (recordArmed && transportState == TransportState.STOPPED) {
-            onPlayClicked() // armement en une touche : lecture + enregistrement
-        }
     }
 
     private fun updateTransportButtons() {
@@ -319,7 +343,8 @@ class MainActivity : AppCompatActivity() {
         buttonRecord.backgroundTintList = null
         buttonRecord.background = AppCompatResources.getDrawable(
             this,
-            if (recordArmed) R.drawable.bg_button_record else R.drawable.bg_button_rounded,
+            // Désarmé : rouge discret ; armé : rouge franc.
+            if (recordArmed) R.drawable.bg_button_record else R.drawable.bg_button_record_idle,
         )
     }
 

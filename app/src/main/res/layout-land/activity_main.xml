@@ -8,7 +8,7 @@
     <!-- Paysage : une seule barre regroupant transport, pattern, signature, tempo -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="40dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -16,7 +16,7 @@
             android:id="@+id/buttonPlay"
             style="@style/TransportIconButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_play"
             android:text="@string/transport_play" />
@@ -25,7 +25,7 @@
             android:id="@+id/buttonPause"
             style="@style/TransportIconButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_pause"
             android:text="@string/transport_pause" />
@@ -34,7 +34,7 @@
             android:id="@+id/buttonStop"
             style="@style/TransportIconButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_stop"
             android:text="@string/transport_stop" />
@@ -43,7 +43,7 @@
             android:id="@+id/buttonRecord"
             style="@style/TransportIconButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:contentDescription="@string/cd_record"
             android:text="@string/transport_record" />
@@ -52,7 +52,7 @@
             android:id="@+id/buttonPatternPrev"
             style="@style/TransportButton"
             android:layout_width="44dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:contentDescription="@string/cd_pattern_prev"
             android:text="@string/transport_previous"
             android:textSize="12sp" />
@@ -61,7 +61,10 @@
             android:id="@+id/buttonPatternName"
             style="@style/TransportButton"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:singleLine="true"
             android:layout_weight="1.4"
             android:text="@string/pattern_name_default"
             android:textSize="13sp" />
@@ -70,7 +73,7 @@
             android:id="@+id/buttonPatternNext"
             style="@style/TransportButton"
             android:layout_width="44dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:contentDescription="@string/cd_pattern_next"
             android:text="@string/transport_next"
             android:textSize="12sp" />
@@ -79,7 +82,7 @@
             android:id="@+id/buttonClearPattern"
             style="@style/TransportButton"
             android:layout_width="44dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:contentDescription="@string/cd_clear_pattern"
             android:text="@string/transport_clear"
             android:textSize="12sp" />
@@ -88,7 +91,7 @@
             android:id="@+id/buttonSignature"
             style="@style/TransportButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="@string/signature_default"
             android:textSize="13sp" />
 
@@ -96,7 +99,7 @@
             android:id="@+id/buttonBpm"
             style="@style/TransportButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:text="@string/bpm_default"
             android:textSize="13sp" />
     </LinearLayout>

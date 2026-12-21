@@ -74,7 +74,23 @@ Lots à venir :
   (choix de simplicité, à réévaluer).
 - **Enregistrement quantifié** : armez le bouton ● puis frappez les pads pendant
   la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
-  mesure). Armer l'enregistrement à l'arrêt démarre la lecture.
+  mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
+
+## Correctifs 0.5.2
+
+- **Rotation sans coupure** : `configChanges` au manifeste et rattachement des
+  vues dans `onConfigurationChanged` — le moteur audio, le kit et la lecture en
+  cours survivent au changement d'orientation (l'onglet courant aussi).
+- **Inscriptions visibles** sur les petits boutons (◀ ▶ ✕, S/M) : les insets et
+  largeurs minimales par défaut de MaterialButton écrasaient leur contenu ;
+  styles `TransportButton` / `SmallButton` avec `android:inset* = 0dp` et
+  `minWidth = 0dp`.
+- **Barres supérieures harmonisées** : hauteur fixe 40dp pour tous les boutons,
+  glyphes média ▶ ⏸ ⏹ ⏺ en présentation texte (tailles cohérentes).
+- **Enregistrement** : fond rouge discret désarmé, rouge franc armé ; arme/désarme
+  sans démarrer la lecture ; Stop désarme également.
+- **« Pattern X » sur une ligne** (singleLine + ellipsize) en portrait comme en
+  paysage.
 
 ## Correctifs 0.5.1
 

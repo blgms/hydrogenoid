@@ -17,11 +17,12 @@
     <string name="kit_import_started">Import du kit en cours…</string>
     <string name="kit_import_error">Erreur d\'import du kit : %1$s</string>
 
-    <!-- Transport -->
-    <string name="transport_play">▶</string>
-    <string name="transport_pause">❚❚</string>
-    <string name="transport_stop">■</string>
-    <string name="transport_record">●</string>
+    <!-- Transport : glyphes média avec présentation texte (U+FE0E) pour un
+         rendu monochrome homogène, dimensionné par textSize. -->
+    <string name="transport_play">&#9654;&#65038;</string>
+    <string name="transport_pause">&#9208;&#65038;</string>
+    <string name="transport_stop">&#9209;&#65038;</string>
+    <string name="transport_record">&#9210;&#65038;</string>
     <string name="transport_previous">◀</string>
     <string name="transport_next">▶</string>
     <string name="transport_clear">✕</string>
