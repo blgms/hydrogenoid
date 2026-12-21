@@ -95,6 +95,12 @@ data class AppState(
     val onlineKits: OnlineKitIndex? = null,
     val onlineKitsLoading: Boolean = false,
     val onlineKitsError: String? = null,
+    /** Patterns et chansons partagés par les utilisateurs d'Hydrogen. */
+    val onlineLibrary: OnlineLibrary? = null,
+    val onlineLibraryLoading: Boolean = false,
+    val onlineLibraryError: String? = null,
+    /** Adresse du pattern ou de la chanson en cours de téléchargement. */
+    val onlineLibraryDownloading: String? = null,
     val logVerbose: Boolean = false,
     /** Mesures de décompte avant la lecture quand l'enregistrement est armé (0 à 2). */
     val countInBars: Int = 1,
@@ -129,6 +135,8 @@ class AppController(
     private val onlineKitService: OnlineKitService? = null,
     /** Journal de session de la plate-forme (écran « Journal »), ou null. */
     val logStore: SessionLogStore? = null,
+    /** Patterns et chansons en ligne (par défaut : le même service que les kits). */
+    private val onlineLibraryService: OnlineLibraryService? = onlineKitService as? OnlineLibraryService,
 ) {
     /** Écritures des réglages une par une, dans l'ordre. */
     private val settingsIo = io.limitedParallelism(1)
@@ -340,7 +348,11 @@ class AppController(
 
     // ================================================================= chanson / sync
 
+    /** Change à chaque chanson chargée (nouvelle, ouverte) ; fil principal seulement. */
+    private var songGeneration = 0
+
     private suspend fun setSong(song: Song, path: String?, modified: Boolean) {
+        songGeneration++
         undoStack.clear()
         redoStack.clear()
         val selected = 0
@@ -385,7 +397,14 @@ class AppController(
             Log.i("kit", "Échantillons chargés : ${r.loadedLayers} couches, ${r.missingSamples.size} manquantes")
             if (r.missingSamples.isNotEmpty()) {
                 Log.w("kit", "Échantillons introuvables : ${r.missingSamples.take(12).joinToString(" ; ")}${if (r.missingSamples.size > 12) " ; …" else ""}")
-                message("${r.missingSamples.size} échantillon(s) introuvable(s) — kit « ${s.instruments.firstOrNull()?.drumkitName ?: "?"} » non installé ?")
+                val kitName = s.instruments.firstOrNull()?.drumkitName ?: "?"
+                val online = _state.value.onlineKits?.kits?.firstOrNull {
+                    it.name.equals(kitName, ignoreCase = true) || it.folderName.equals(kitName, ignoreCase = true)
+                }
+                message(
+                    "${r.missingSamples.size} échantillon(s) introuvable(s) — kit « $kitName » non installé ?" +
+                        if (online != null) " Il est disponible dans Kit › Kits en ligne." else "",
+                )
             }
         }.onFailure {
             Log.e("kit", "Erreur de chargement des échantillons", it)
@@ -1345,17 +1364,25 @@ class AppController(
         return if (dir.isNotEmpty() && f.startsWith("$dir/")) f.removePrefix("$dir/") else layer.filename
     }
 
-    /** Enregistre dans le fichier courant (ou dans les chansons de l'application). */
-    fun saveSong() {
+    /**
+     * Enregistre dans le fichier courant (ou dans les chansons de l'application) ;
+     * [onSaved] est appelé ensuite, seulement si l'enregistrement a réussi.
+     */
+    fun saveSong(onSaved: (() -> Unit)? = null) {
         val st = _state.value
         val path = st.songPath ?: storage.join(storage.songsDir, safeFileName(st.song.name) + ".h2song")
+        val generation = songGeneration
         scope.launch {
             val ok = withContext(io) { runCatching { storage.writeText(path, songXml(st.song)) } }
             ok.onSuccess {
-                _state.update { it.copy(songPath = path, modified = false) }
+                // Autre chanson chargée pendant l'écriture : son chemin et son état ne sont pas touchés.
+                if (generation == songGeneration) {
+                    _state.update { it.copy(songPath = path, modified = it.song !== st.song) }
+                }
                 Log.i("fichier", "Chanson enregistrée : $path")
                 message("Chanson enregistrée : ${storage.fileName(path)}")
                 saveSettings()
+                onSaved?.invoke()
             }.onFailure {
                 Log.e("fichier", "Échec de l'enregistrement de $path", it)
                 message("Échec de l'enregistrement : ${it.message}")
@@ -1413,7 +1440,12 @@ class AppController(
                     s.copy(patterns = s.patterns + p)
                 }
                 selectPattern(newIndex)
-                message("Pattern « ${file.pattern.name} » importé.")
+                val currentKit = song.instruments.firstOrNull()?.drumkitName.orEmpty()
+                val kitHint = if (file.drumkitName.isNotBlank() && !KitNames.same(file.drumkitName, currentKit)) {
+                    " Prévu pour le kit « ${file.drumkitName} » : notes placées par numéro d'instrument, comme dans Hydrogen."
+                } else ""
+                if (kitHint.isNotEmpty()) Log.i("fichier", "Pattern prévu pour « ${file.drumkitName} », kit actuel « $currentKit »")
+                message("Pattern « ${file.pattern.name} » importé.$kitHint")
             }.onFailure { message("Pattern illisible : ${it.message}") }
         }
     }
@@ -1515,6 +1547,54 @@ class AppController(
                     _state.update { it.copy(onlineKitsLoading = false, onlineKitsError = e.message ?: e.toString()) }
                 }
         }
+    }
+
+    val onlineLibraryAvailable: Boolean get() = onlineLibraryService != null
+
+    /** Liste des patterns et chansons partagés : celle en cache tout de suite, puis la liste à jour. */
+    fun loadOnlineLibrary(refresh: Boolean = true) {
+        val service = onlineLibraryService ?: return
+        scope.launch {
+            if (_state.value.onlineLibrary == null) {
+                val cached = withContext(io) { runCatching { service.cachedLibrary() }.getOrNull() }
+                if (cached != null) _state.update { it.copy(onlineLibrary = cached) }
+            }
+            if (!refresh || _state.value.onlineLibraryLoading) return@launch
+            _state.update { it.copy(onlineLibraryLoading = true, onlineLibraryError = null) }
+            val result = withContext(io) { runCatching { service.fetchLibrary() } }
+            result.onSuccess { lib -> _state.update { it.copy(onlineLibrary = lib, onlineLibraryLoading = false) } }
+                .onFailure { e ->
+                    _state.update { it.copy(onlineLibraryLoading = false, onlineLibraryError = e.message ?: e.toString()) }
+                }
+        }
+    }
+
+    /** Ajoute un pattern partagé à la chanson (notes associées par numéro d'instrument, comme dans Hydrogen). */
+    fun importOnlinePattern(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
+        importPattern(BytesSource(item.fileName, bytes))
+    }
+
+    /** Ouvre une chanson partagée (copie gardée dans les chansons de l'appli). */
+    fun openOnlineSong(item: OnlineLibraryItem) = downloadOnlineItem(item) { bytes ->
+        openSong(BytesSource(item.fileName, bytes))
+    }
+
+    private fun downloadOnlineItem(item: OnlineLibraryItem, then: (ByteArray) -> Unit) {
+        val service = onlineLibraryService ?: return
+        if (_state.value.onlineLibraryDownloading != null) return
+        _state.update { it.copy(onlineLibraryDownloading = item.url) }
+        scope.launch {
+            val result = withContext(io) { runCatching { service.downloadItem(item) } }
+            _state.update { it.copy(onlineLibraryDownloading = null) }
+            result.onSuccess(then).onFailure { e ->
+                Log.w("patterns-en-ligne", "Échec du téléchargement de « ${item.name} » (${item.url})", e)
+                message("Téléchargement de « ${item.name} » impossible : ${e.message}")
+            }
+        }
+    }
+
+    private class BytesSource(override val displayName: String, private val bytes: ByteArray) : ImportSource {
+        override fun readBytes(): ByteArray = bytes
     }
 
     /** Télécharge, vérifie et installe un kit publié sur hydrogen-music.org ; [loadAfter] le charge ensuite. */

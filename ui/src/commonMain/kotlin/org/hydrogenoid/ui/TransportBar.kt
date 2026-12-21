@@ -227,7 +227,8 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
                     action()
                 },
             )
-            item("Nouvelle chanson", controller::newSong)
+            val guard = LocalReplaceGuard.current
+            item("Nouvelle chanson") { guard(controller::newSong) }
             item("Ouvrir…") { onDialog(AppDialog.OPEN_SONG) }
             item("Enregistrer") { controller.saveSong() }
             item("Propriétés de la chanson…") { onDialog(AppDialog.SONG_INFO) }
@@ -242,6 +243,7 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
             item("MIDI et DR-101…") { onDialog(AppDialog.MIDI) }
             item("Pads de la DR-101…") { onDialog(AppDialog.PAD_MAP) }
             if (controller.onlineKitsAvailable) item("Kits en ligne (hydrogen-music.org)…") { onDialog(AppDialog.ONLINE_KITS) }
+            if (controller.onlineLibraryAvailable) item("Patterns et chansons en ligne…") { onDialog(AppDialog.ONLINE_LIBRARY) }
             item("Journal de session…") { onDialog(AppDialog.JOURNAL) }
             item("Préférences…") { onDialog(AppDialog.PREFERENCES) }
             item("À propos…") { onDialog(AppDialog.ABOUT) }

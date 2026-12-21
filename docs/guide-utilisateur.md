@@ -45,7 +45,7 @@ Décompressez `Hydrogenoid-0.4.0-windows-x64.zip`, puis double-cliquez sur
 
 | Bouton | Rôle |
 |---|---|
-| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, journal de session, préférences |
+| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, patterns et chansons en ligne, journal de session, préférences |
 | ■ | Arrêt et retour au début |
 | ▶ / ❚❚ | Lecture / pause |
 | ● | Enregistrement en direct (pads, contrôleur MIDI) |
@@ -171,9 +171,17 @@ Onglet **Kit** :
 - **Importer un fichier MIDI…** : chaque mesure devient un pattern, les mesures identiques
   partagent le même pattern ; les notes sont associées aux instruments par leur note MIDI, puis
   par leur nom (kick, snare, hat…). Les notes sans instrument sont signalées.
+- **Patterns et chansons en ligne…** : la bibliothèque partagée par les utilisateurs d'Hydrogen
+  (environ 280 patterns et 26 chansons : rock, funk, bossa, valse…). **Ajouter** place un pattern
+  dans la chanson ; les patterns prévus pour le kit de la chanson sont en tête de liste (« Kit de
+  la chanson »). Un pattern prévu pour un autre kit place ses notes par numéro d'instrument, comme
+  dans Hydrogen. **Ouvrir** charge une chanson (elle est copiée dans les chansons de
+  l'application) ; toutes utilisent GMRockKit, fourni avec l'appli. Chaque fichier est contrôlé
+  avec l'empreinte publiée avant d'être utilisé.
 
-La sauvegarde automatique protège votre travail : à la réouverture, la session reprend là où
-elle en était.
+Avant de remplacer une chanson modifiée (nouvelle chanson, ouverture), l'appli propose de
+l'**enregistrer** ; rien n'est remplacé si l'enregistrement échoue. La sauvegarde automatique
+protège aussi votre travail : à la réouverture, la session reprend là où elle en était.
 
 ---
 

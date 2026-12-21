@@ -22,6 +22,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
 - Moteur natif : version 6 (décompte, latence et choix de la sortie audio).
+- Chanson manquant d'échantillons : si son kit est dans les kits en ligne, le message l'indique.
 - CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
   Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
   quatre séries, journal et captures d'écran en artefacts. Premier lancement réel de l'appli sous
@@ -41,6 +42,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
   pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
   l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.
+- **Patterns et chansons en ligne** (☰) : la bibliothèque partagée des utilisateurs d'Hydrogen
+  (283 patterns, 26 chansons, index du projet Hydrogen sur GitHub). Recherche, patterns du kit
+  de la chanson en tête, « Ajouter » (pattern) ou « Ouvrir » (chanson) ; taille et empreinte
+  SHA-256 vérifiées, liste gardée en cache. Vérifié sur le vrai dépôt : les 309 fichiers se
+  téléchargent avec la bonne empreinte et sont lus sans erreur.
+- **Confirmation avant de remplacer une chanson modifiée** (nouvelle chanson, ouverture) :
+  Enregistrer / Ne pas enregistrer / Annuler ; rien n'est remplacé si l'enregistrement échoue.
 - **Latence et sortie audio** (Préférences) : latence de sortie estimée, décrochages depuis le
   lancement, choix du tampon (Android : multiples de la rafale matérielle, appliqué en direct ;
   PC : la sortie est rouverte) et, sur PC, du périphérique de sortie (carte son USB, HDMI… ; repli
@@ -54,6 +62,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
   fichier temporaire, et la seconde pouvait effacer le fichier de réglages (même risque pour la
   sauvegarde automatique). Les écritures d'un fichier passent maintenant une par une, dans
   l'ordre, par un temporaire unique ; test de 200 écritures simultanées.
+- Patterns au format d'Hydrogen 0.9 à 1.1 (`<pattern_for_drumkit>`, celui de la plupart des
+  patterns partagés) : le nom du kit prévu est maintenant lu.
+- Enregistrer puis charger une autre chanson pendant l'écriture ne rattache plus la nouvelle
+  chanson au fichier de l'ancienne.
 - Kits en ligne hors connexion : message « pas de connexion Internet, ou serveur introuvable »
   sans le texte technique en anglais.
 

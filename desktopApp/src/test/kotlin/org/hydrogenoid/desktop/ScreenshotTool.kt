@@ -13,6 +13,10 @@ import org.hydrogenoid.core.app.DocumentKind
 import org.hydrogenoid.core.app.ImportSource
 import org.hydrogenoid.core.app.MidiDeviceInfo
 import org.hydrogenoid.core.app.OnlineKit
+import org.hydrogenoid.core.app.OnlineLibraryService
+import org.hydrogenoid.core.app.OnlineLibraryParser
+import org.hydrogenoid.core.app.OnlineLibraryItem
+import org.hydrogenoid.core.app.OnlineLibrary
 import org.hydrogenoid.core.app.OnlineKitIndex
 import org.hydrogenoid.core.app.OnlineKitIndexParser
 import org.hydrogenoid.core.app.OnlineKitService
@@ -57,12 +61,18 @@ private object NoPlatform : PlatformServices {
 }
 
 /** Liste de kits en ligne tirée d'un extrait de l'index d'Hydrogen (pas de réseau). */
-private class SampleOnlineKits(private val text: String) : OnlineKitService {
+private class SampleOnlineKits(private val text: String, private val libraryText: String) : OnlineKitService, OnlineLibraryService {
     override fun fetchIndex() = OnlineKitIndex(OnlineKitIndexParser.parse(text), "http://hydrogen-music.org/feeds/index.json", 0)
     override fun cachedIndex(): OnlineKitIndex? = null
     override fun download(kit: OnlineKit, progress: (Long, Long) -> Unit): ImportSource = error("pas de réseau")
     override fun cancel() {}
     override fun cleanup(source: ImportSource) {}
+    override fun fetchLibrary(): OnlineLibrary {
+        val (patterns, songs) = OnlineLibraryParser.parse(libraryText)
+        return OnlineLibrary(patterns, songs, "https://raw.githubusercontent.com/…/index.json", 0)
+    }
+    override fun cachedLibrary(): OnlineLibrary? = null
+    override fun downloadItem(item: OnlineLibraryItem): ByteArray = error("pas de réseau")
 }
 
 /**
@@ -82,7 +92,10 @@ class ScreenshotTool {
         val scope = CoroutineScope(SupervisorJob() + main)
         val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
         val log = SessionLog.start(File(data, "logs"), listOf("Version : captures d'écran"))
-        val online = SampleOnlineKits(File(repo, "core/src/jvmTest/resources/online/index-sample.json").readText())
+        val online = SampleOnlineKits(
+            File(repo, "core/src/jvmTest/resources/online/index-sample.json").readText(),
+            File(repo, "core/src/jvmTest/resources/online/library-sample.json").readText(),
+        )
         val controller = AppController(
             SilentEngine(NativeAudioEngine(48000)), kits, FileStorage(data), NoPlatform, scope, Dispatchers.IO,
             File(data, "autosave.h2song").absolutePath, onlineKitService = online, logStore = log,
@@ -109,6 +122,7 @@ class ScreenshotTool {
             controller.setPadAction(12, PadAction.RECORD)
             controller.setPadAction(15, PadAction.PLAY_PAUSE)
             controller.loadOnlineKits()
+            controller.loadOnlineLibrary()
             // Nom de sortie long, comme ceux des cartes graphiques : vérifie les points de suspension des Préférences.
             controller.setAudioOutputDevice("Contrôleur audio HDMI/DisplayPort, sortie numérique stéréo (HDMI 2)")
         }
@@ -134,6 +148,7 @@ class ScreenshotTool {
             Shot("phone-portrait-journal", 393, 873, Screen.PATTERN, AppDialog.JOURNAL),
             Shot("phone-portrait-online-kits", 393, 873, Screen.KIT, AppDialog.ONLINE_KITS),
             Shot("phone-portrait-preferences", 393, 873, Screen.PATTERN, AppDialog.PREFERENCES, mobile = true),
+            Shot("phone-portrait-online-library", 393, 873, Screen.PATTERN, AppDialog.ONLINE_LIBRARY),
             Shot("phone-landscape-pads", 873, 393, Screen.PADS),
             Shot("phone-narrow-pattern", 320, 640, Screen.PATTERN),
             Shot("desktop-pads", 1280, 820, Screen.PADS),

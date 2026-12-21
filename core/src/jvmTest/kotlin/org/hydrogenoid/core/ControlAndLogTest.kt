@@ -1,9 +1,12 @@
 package org.hydrogenoid.core
 
+import org.hydrogenoid.core.app.KitNames
 import org.hydrogenoid.core.app.MidiMonitor
 import org.hydrogenoid.core.app.MidiRouting
 import org.hydrogenoid.core.app.MidiTarget
 import org.hydrogenoid.core.app.OnlineKitIndexParser
+import org.hydrogenoid.core.app.OnlineItemKind
+import org.hydrogenoid.core.app.OnlineLibraryParser
 import org.hydrogenoid.core.app.PadAction
 import org.hydrogenoid.core.app.PadMap
 import org.hydrogenoid.core.app.RecorderNames
@@ -246,5 +249,48 @@ class FileStorageConcurrencyTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+}
+
+class OnlineLibraryParserTest {
+    @Test
+    fun readsTheHydrogenPatternAndSongIndex() {
+        val json = """
+            {"version": "0.1.0", "created": "2026-05-27T21:16:12", "patternCount": 3, "songCount": 1, "drumkitCount": 0,
+             "patterns": [
+              {"type": "pattern", "name": "Zouk", "url": "https://raw.githubusercontent.com/x/main/Patterns/YamahaVintageKit/Zouk.h2pattern",
+               "hash": "ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "author": "A <a@b.c>", "size": 4091, "notes": 15},
+              {"type": "pattern", "name": "5-4 meter", "url": "https://raw.githubusercontent.com/x/main/Patterns/YamahaVintageKit/5-4 meter.h2pattern",
+               "hash": "court", "description": "rhythme for 5 times bar (5/4)", "notes": 15},
+              {"type": "pattern", "name": "Sans adresse", "url": "ftp://exemple/p.h2pattern"}
+             ],
+             "songs": [
+              {"type": "song", "name": "AfroClub", "url": "https://raw.githubusercontent.com/x/main/Songs/260_Drum_Machine_Patterns_from_RP_Bardet/AfroCub.h2song",
+               "description": "...", "license": "CC-BY-SA", "patterns": 15, "size": 143181}
+             ],
+             "drumkits": [], "hash": "x"}
+        """.trimIndent()
+        val (patterns, songs) = OnlineLibraryParser.parse(json)
+        assertEquals(listOf("5-4 meter", "Zouk"), patterns.map { it.name }, "triés par dossier puis par nom ; adresse non HTTP ignorée")
+        val zouk = patterns[1]
+        assertEquals("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", zouk.sha256)
+        assertEquals("", patterns[0].sha256, "empreinte invalide ignorée")
+        assertEquals("YamahaVintageKit", zouk.folder)
+        assertEquals("A", zouk.author)
+        assertEquals(15, zouk.count)
+        assertEquals("5-4 meter.h2pattern", patterns[0].fileName)
+        val song = songs.single()
+        assertEquals(OnlineItemKind.SONG, song.kind)
+        assertEquals("260 Drum Machine Patterns from RP Bardet", song.folder)
+        assertEquals("", song.description)
+        assertEquals(15, song.count)
+        assertEquals("Demo 1.h2pattern", OnlineLibraryParser.decodePath("Demo%201.h2pattern"))
+        assertEquals("Café", OnlineLibraryParser.decodePath("Caf%C3%A9"))
+        assertEquals("100%", OnlineLibraryParser.decodePath("100%"))
+        // Noms de kits : GMkit (ancien nom) = GMRockKit ; casse et ponctuation ignorées.
+        assertTrue(KitNames.same("gmkit", "GMRockKit"))
+        assertTrue(KitNames.same("TR808 Emulation Kit", "TR808EmulationKit"))
+        assertFalse(KitNames.same("YamahaVintageKit", "GMRockKit"))
+        assertFalse(KitNames.same("", ""))
     }
 }

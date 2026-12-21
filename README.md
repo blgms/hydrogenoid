@@ -17,7 +17,10 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
   appris dans l'ordre de l'écran quelle que soit leur note, actions de pilotage (lecture,
   enregistrement, tap tempo, patterns), moniteur MIDI.
 - **Kits en ligne** : la liste publiée sur hydrogen-music.org, téléchargement vérifié (SHA-256)
-  et installation en un geste.
+  et installation en un geste ; **patterns et chansons en ligne** de la bibliothèque partagée
+  d'Hydrogen (283 patterns, 26 chansons).
+- **Enregistrement d'une prise** : décompte calé à l'échantillon près ; sur Android, lecture qui
+  continue écran éteint ; latence affichée et réglable (Préférences).
 - **Export WAV** stéréo 44,1/48 kHz, 16 bits (et pistes séparées aux noms courts), au format
   d'import du TASCAM DP-008EX.
 - **Journal de session** (un fichier par lancement, plantages compris), consultable et exportable

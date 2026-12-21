@@ -501,6 +501,110 @@ class Dr101AndOnlineKitsTest {
     }
 
     @Test
+    fun onlinePatternsAndSongsAreVerifiedThenImported() {
+        val res = File(repo, "core/src/jvmTest/resources/hydrogen-tests")
+        val legacy = File(res, "patterns/legacy_pattern.h2pattern").readBytes()   // prévu pour « Millo-Drums_v.1 »
+        val demo = File(res, "songs/GM_kit_demo1.h2song").readBytes()
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val base = "http://127.0.0.1:${server.address.port}"
+        // Index au format du dépôt « Song-and-pattern-repository » (adresses avec espaces, comme le vrai).
+        val index = """
+            {"version": "0.1.0", "patternCount": 2, "songCount": 1, "drumkitCount": 0,
+             "patterns": [
+              {"type": "pattern", "name": "Demo 1", "url": "$base/Patterns/Millo_Drums/Demo 1.h2pattern",
+               "hash": "${sha(legacy)}", "author": "Quelqu'un <quelquun@example.org>", "description": "...",
+               "size": ${legacy.size}, "license": "GPL", "notes": 23},
+              {"type": "pattern", "name": "Pattern abîmé", "url": "$base/Patterns/Millo_Drums/Demo 1.h2pattern",
+               "hash": "${"0".repeat(64)}", "size": ${legacy.size}}
+             ],
+             "songs": [
+              {"type": "song", "name": "GM kit demo #1", "url": "$base/Songs/Demos/GM kit demo.h2song",
+               "hash": "${sha(demo)}", "size": ${demo.size}, "license": "CC-BY-SA", "patterns": 11}
+             ]}
+        """.trimIndent()
+        server.createContext("/index.json") { ex ->
+            val bytes = index.toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        val requested = Collections.synchronizedList(mutableListOf<String>())
+        server.createContext("/Patterns/") { ex ->
+            requested += ex.requestURI.rawPath
+            ex.sendResponseHeaders(200, legacy.size.toLong())
+            ex.responseBody.use { it.write(legacy) }
+        }
+        server.createContext("/Songs/") { ex ->
+            ex.sendResponseHeaders(200, demo.size.toLong())
+            ex.responseBody.use { it.write(demo) }
+        }
+        server.start()
+        try {
+            val service = HttpOnlineKitService(
+                cacheDir = File(data, "cache"), tempDir = File(data, "tmp"), userAgent = "Hydrogenoid-test",
+                indexUrls = emptyList(), libraryUrls = listOf("$base/index.json"),
+            )
+            val controller = newController(service)
+            assertTrue(controller.onlineLibraryAvailable)
+            onMain { controller.loadOnlineLibrary() }
+            settle(1200)
+            val library = assertNotNull(controller.state.value.onlineLibrary)
+            assertEquals(listOf("Demo 1", "Pattern abîmé"), library.patterns.map { it.name })
+            val pattern = library.patterns[0]
+            assertEquals("Millo Drums", pattern.folder)
+            assertEquals("Quelqu'un", pattern.author, "adresse e-mail retirée")
+            assertEquals("", pattern.description, "« ... » n'est pas une description")
+            assertEquals("Demo 1.h2pattern", pattern.fileName)
+            assertNotNull(service.cachedLibrary())
+
+            // Pattern : ajouté à la chanson, avec le conseil sur le kit (prévu pour un autre kit).
+            val before = controller.state.value.song.patterns.size
+            onMain { controller.importOnlinePattern(pattern) }
+            settle(1200)
+            assertEquals(before + 1, controller.state.value.song.patterns.size)
+            assertEquals(before, controller.state.value.selectedPattern)
+            assertEquals("/Patterns/Millo_Drums/Demo%201.h2pattern", requested.single(), "espaces encodés")
+            assertTrue(controller.state.value.message.orEmpty().contains("Millo-Drums_v.1"), controller.state.value.message)
+
+            // Empreinte fausse : rien n'est ajouté.
+            onMain { controller.importOnlinePattern(library.patterns[1]) }
+            settle(1200)
+            assertEquals(before + 1, controller.state.value.song.patterns.size)
+            assertTrue(controller.state.value.message.orEmpty().contains("empreinte"), controller.state.value.message)
+            assertNull(controller.state.value.onlineLibraryDownloading)
+
+            // Chanson : ouverte et copiée dans les chansons de l'appli.
+            onMain { controller.openOnlineSong(library.songs.single()) }
+            settle(2500)
+            val st = controller.state.value
+            assertEquals("GM kit demo #1", st.song.name)
+            assertEquals(11, st.song.patterns.size)
+            assertTrue(File(assertNotNull(st.songPath)).isFile)
+            assertTrue(st.missingSamples.isEmpty(), "GMRockKit est fourni avec l'appli")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun saveBeforeReplacingKeepsTheOldSongAndDetachesTheNewOne() {
+        val controller = newController()
+        onMain {
+            controller.setSongInfo("Ma prise", "Moi", "", "")
+        }
+        assertTrue(controller.state.value.modified)
+        // « Enregistrer » dans la confirmation : la nouvelle chanson n'arrive qu'après l'enregistrement.
+        onMain { controller.saveSong(onSaved = controller::newSong) }
+        settle(1500)
+        val saved = File(data, "songs").listFiles().orEmpty().map { it.name }
+        assertTrue("Ma prise.h2song" in saved, saved.toString())
+        val st = controller.state.value
+        assertNull(st.songPath, "la nouvelle chanson n'hérite pas du fichier de l'ancienne")
+        assertTrue(st.song.name != "Ma prise")
+        assertTrue(!st.modified)
+    }
+
+    @Test
     fun downloadsVerifiesAndInstallsAnOnlineKit() {
         val archive = File(repo, "core/src/jvmTest/resources/hydrogen-tests/kits/Boss_DR-110.h2drumkit").readBytes()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
