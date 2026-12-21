@@ -54,6 +54,10 @@ enum class SampleLoadError {
 // Decodes WAV/AIFF/W64 (dr_wav), FLAC (dr_flac) and Ogg Vorbis (stb_vorbis).
 // The format is detected from the file content, not its extension.
 std::shared_ptr<Sample> loadSampleFile(const std::string& path, SampleLoadError* error);
+// Same from bytes already in memory ([name] only for the log). Never throws, never
+// reads outside [bytes], whatever their content (fuzzed by the engine tests).
+std::shared_ptr<Sample> loadSampleFromMemory(const std::vector<unsigned char>& bytes, const std::string& name,
+                                             SampleLoadError* error);
 
 // Decoded samples shared between kits, songs and offline renders. Only used
 // from non real-time threads.

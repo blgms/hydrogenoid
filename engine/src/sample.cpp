@@ -176,14 +176,19 @@ std::vector<float> Sample::channel(int ch) const {
 }
 
 std::shared_ptr<Sample> loadSampleFile(const std::string& path, SampleLoadError* error) {
+    std::vector<unsigned char> bytes;
+    if (!readWholeFile(path, bytes)) {
+        if (error != nullptr) *error = SampleLoadError::NotFound;
+        return nullptr;
+    }
+    return loadSampleFromMemory(bytes, path, error);
+}
+
+std::shared_ptr<Sample> loadSampleFromMemory(const std::vector<unsigned char>& bytes, const std::string& path,
+                                             SampleLoadError* error) {
     auto setError = [&](SampleLoadError e) {
         if (error != nullptr) *error = e;
     };
-    std::vector<unsigned char> bytes;
-    if (!readWholeFile(path, bytes)) {
-        setError(SampleLoadError::NotFound);
-        return nullptr;
-    }
     if (bytes.size() < 12) {
         setError(SampleLoadError::UnsupportedFormat);
         return nullptr;

@@ -47,23 +47,24 @@ object MidiFileReader {
             r.pos = idx
         }
         if (r.ascii(4) != "MThd") throw MidiFormatException("Ce n'est pas un fichier MIDI (en-tête MThd absent)")
-        val headerLength = r.u32().toInt()
+        val headerLength = r.u32()
         val format = r.u16()
         val trackCount = r.u16()
         val division = r.u16()
-        r.pos += (headerLength - 6).coerceAtLeast(0)
+        r.skip(headerLength - 6)
         if (division and 0x8000 != 0) {
             throw MidiFormatException("Division temporelle SMPTE non prise en charge")
         }
         val tracks = mutableListOf<MidiTrack>()
         while (tracks.size < trackCount && r.remaining() >= 8) {
             val id = r.ascii(4)
-            val length = r.u32().toInt()
+            // Longueur sur 32 bits non signés : jamais convertie telle quelle en Int (fichier abîmé).
+            val length = r.u32()
             if (id != "MTrk") {
-                r.pos += length
+                r.skip(length)
                 continue
             }
-            val end = (r.pos + length).coerceAtMost(bytes.size)
+            val end = (r.pos + length.coerceAtMost(r.remaining().toLong())).toInt()
             tracks += readTrack(r, end)
             r.pos = end
         }
@@ -122,6 +123,10 @@ object MidiFileReader {
     private class Reader(val b: ByteArray) {
         var pos = 0
         fun remaining() = b.size - pos
+        /** Saute [n] octets, sans jamais sortir du fichier. */
+        fun skip(n: Long) {
+            pos = (pos + n.coerceIn(0L, remaining().toLong())).toInt()
+        }
         fun u8(): Int {
             if (pos >= b.size) throw MidiFormatException("Fichier MIDI tronqué")
             return b[pos++].toInt() and 0xFF

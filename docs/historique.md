@@ -499,4 +499,43 @@ au fork #21 vers `refonte-multiplateforme` :
 - Menus déroulants : la flèche reste visible quand un nom long est tronqué. Une première version
   vidait le menu des patterns sur téléphone : vu sur les captures et corrigé avant le commit.
 - Tests locaux : moteur 72 vérifications, cœur 22, PC 15, au vert ; CI du fork au vert.
+- **Patterns et chansons en ligne** (#10) : la bibliothèque partagée d'Hydrogen (index du dépôt
+  « Song-and-pattern-repository » sur GitHub : 283 patterns, 26 chansons), recherche, patterns
+  du kit de la chanson en tête, « Ajouter » ou « Ouvrir », empreinte SHA-256 vérifiée. Essayé
+  sur le vrai dépôt : **309 fichiers sur 309** téléchargés avec la bonne empreinte et lus ; les
+  26 chansons utilisent GMRockKit (fourni). 273 patterns indiquent « GMkit », l'ancien nom de
+  GMRockKit : reconnu comme le même kit. Les `.h2pattern` d'Hydrogen 0.9 à 1.1 donnent
+  maintenant leur kit (`<pattern_for_drumkit>`).
+- **Confirmation avant de remplacer une chanson modifiée** (nouvelle chanson, ouverture) :
+  « Nouvelle chanson » perdait jusque-là les modifications sans prévenir. Enregistrer / Ne pas
+  enregistrer / Annuler ; rien n'est remplacé si l'enregistrement échoue.
+- CI : un échec du job PC venait d'un téléchargement raté du plugin Kotlin chez Gradle (passager) ;
+  le run suivant est vert, émulateur compris (service de lecture vérifié).
+- **Automation de vélocité** (#14), d'après le code source d'Hydrogen 1.2.7 : courbe par colonne
+  appliquée aux notes du mode chanson, à l'export WAV et MIDI. Hydrogen a un test fonctionnel
+  sur ce point (une chanson et son rendu de référence) : **notre rendu passe son critère à
+  l'identique** (même nombre de trames, 0 échantillon hors de ±1 sur 400 912), après avoir aligné
+  la fin des exports sur la règle d'Hydrogen (tampons de 1 024 trames, 200 trames de silence).
+  Ses fichiers MIDI de référence contiennent une vélocité de 129, invalide : bornée à 127 chez
+  nous. Ces références sont maintenant rejouées à chaque test (`HydrogenReferenceTest`).
+- En comparant aussi le test `test_adsr` d'Hydrogen : longueur identique, 0,25 première seconde
+  identique, puis des écarts à partir du charleston ouvert (attaque, relâchement, couches qui se
+  chevauchent). Ticket **#22** ouvert avec la méthode de reproduction.
+- Tests locaux : moteur 83 vérifications, cœur 23, PC 19 (dont 2 contre les références
+  d'Hydrogen), au vert.
+- **Robustesse** (#18) : nouveau programme de test du moteur. Il envoie des milliers de fichiers
+  WAV, FLAC et Ogg abîmés aux décodeurs, puis bombarde le moteur de commandes depuis un fil
+  « interface » pendant le rendu audio, avec un troisième fil qui lit le journal. Lancé sous
+  AddressSanitizer + UBSan (8 000 fichiers abîmés : aucune erreur mémoire) et ThreadSanitizer
+  (48 516 commandes croisées avec le fil audio : **aucun accès concurrent**, le moteur sans
+  verrou tient). Ce que ça a trouvé, et qui est corrigé :
+  - le **clic du métronome** (décompte compris) était ajouté *après* le limiteur : sur un passage
+    fort, la sortie montait à 1,37 et écrêtait la sortie analogique, donc la prise vers le
+    DP-008EX ;
+  - un débordement d'entier dans le décodeur FLAC tiers sur un fichier abîmé (sans danger en
+    pratique) : les décodeurs sont compilés avec `-fwrapv` ;
+  - côté Kotlin, 2 700 fichiers abîmés (.h2song, .h2pattern, drumkit.xml, MIDI, index en ligne) :
+    aucun blocage, mais le lecteur MIDI lisait hors du fichier sur une longueur de bloc géante,
+    maintenant refusée proprement.
+  Nouveau job de CI « Moteur sous sanitizers » à chaque push.
 

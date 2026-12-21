@@ -1292,10 +1292,32 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
         uiGr_[i].store(grDb_[i], std::memory_order_relaxed);
     }
 
+    // Metronome click (count-in included), not scaled by the master volume. Mixed
+    // before the limiter: added after it, a click on a loud passage went over full
+    // scale (1.37 measured) and clipped the analogue output.
+    float click[kMaxBlock];
+    bool hasClick = false;
+    if (clickPlaying_ != nullptr) {
+        const std::vector<float>& c = *clickPlaying_;
+        const int start = std::min(clickOffset_, frames);
+        clickOffset_ = std::max(0, clickOffset_ - frames);
+        std::fill(click, click + frames, 0.0f);
+        for (int f = start; f < frames && clickPos_ < static_cast<int>(c.size()); ++f) {
+            click[f] = c[clickPos_] * metronomeVolume_;
+            ++clickPos_;
+        }
+        hasClick = includeMetronome_;
+        if (clickPos_ >= static_cast<int>(c.size())) clickPlaying_ = nullptr;
+    }
+
     float mpL = 0.0f, mpR = 0.0f;
     for (int f = 0; f < frames; ++f) {
         float l = masterL_[f] * masterVolume_;
         float r = masterR_[f] * masterVolume_;
+        if (hasClick) {
+            l += click[f];
+            r += click[f];
+        }
         if (limiter_) {
             l = softLimit(l);
             r = softLimit(r);
@@ -1304,21 +1326,6 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
         outR[f] = r;
         mpL = std::max(mpL, std::fabs(l));
         mpR = std::max(mpR, std::fabs(r));
-    }
-
-    if (clickPlaying_ != nullptr) {
-        const std::vector<float>& click = *clickPlaying_;
-        const int start = std::min(clickOffset_, frames);
-        clickOffset_ = std::max(0, clickOffset_ - frames);
-        for (int f = start; f < frames && clickPos_ < static_cast<int>(click.size()); ++f) {
-            if (includeMetronome_) {
-                const float s = click[clickPos_] * metronomeVolume_;
-                outL[f] += s;
-                outR[f] += s;
-            }
-            ++clickPos_;
-        }
-        if (clickPos_ >= static_cast<int>(click.size())) clickPlaying_ = nullptr;
     }
 
     atomicMax(masterPeakL_, mpL);

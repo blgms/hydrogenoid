@@ -22,6 +22,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
 - Moteur natif : version 7 (décompte, latence, choix de la sortie audio, automation de vélocité).
+- **Robustesse** : nouveau programme de test du moteur (`h2engine_robustness`) qui envoie des
+  milliers de fichiers WAV, FLAC et Ogg abîmés aux décodeurs, puis bombarde le moteur de commandes
+  depuis un autre fil pendant le rendu audio. En CI : sous AddressSanitizer + UBSan (3 000
+  fichiers par décodeur) et ThreadSanitizer, sans aucune erreur ni accès concurrent. Côté Kotlin,
+  2 700 fichiers abîmés (.h2song, .h2pattern, drumkit.xml, MIDI, index en ligne) sont lus ou
+  refusés proprement, sans blocage. Les décodeurs tiers sont compilés avec `-fwrapv` (débordement
+  d'entier sur un FLAC abîmé, trouvé par UBSan).
 - **Fin des exports comme dans Hydrogen** : sans réverb, le fichier s'arrête au même endroit que
   l'export d'Hydrogen (plus rien ne sonne, ou 200 trames de silence complet), la traîne réglée
   servant de maximum ; avec une réverb, celle-ci s'éteint entièrement comme avant.
@@ -68,6 +75,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
   [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues).
 
 ### Corrigé
+
+- **Métronome et limiteur** : le clic (décompte compris) était ajouté après le limiteur du
+  maître ; sur un passage fort, la sortie montait à 1,37 et écrêtait la sortie analogique, donc
+  la prise sur l'enregistreur. Le clic passe maintenant avant le limiteur.
+- Lecteur MIDI : un fichier abîmé avec une longueur de bloc géante faisait lire hors du fichier
+  (erreur « index hors limites ») ; il est maintenant refusé proprement.
 
 - **Réglages perdus** : deux réglages changés coup sur coup lançaient deux écritures dans le même
   fichier temporaire, et la seconde pouvait effacer le fichier de réglages (même risque pour la

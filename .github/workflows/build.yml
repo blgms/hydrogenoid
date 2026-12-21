@@ -119,6 +119,7 @@ jobs:
           cmake --build build/engine-tests
           mkdir -p build/engine-tests/out
           build/engine-tests/h2engine_tests build/engine-tests/out resources/drumkits/TR808EmulationKit/808_Clap.flac
+          build/engine-tests/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac 300 2
 
       - name: Tests d'intégration et paquets portables
         run: ./gradlew --console=plain :desktopApp:test :desktopApp:packageLinuxPortable :desktopApp:packageWindowsPortable
@@ -127,3 +128,37 @@ jobs:
         with:
           name: hydrogenoid-pc
           path: build/dist/*
+
+  sanitizers:
+    name: Moteur sous sanitizers (ASan, UBSan, TSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compilateurs (gcc, Ninja)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build
+
+      # Mémoire et comportements indéfinis : tests du moteur, 3 000 fichiers abîmés par
+      # décodeur (WAV 16/24 bits, FLAC, Ogg) et stress des fils (interface + audio + journal).
+      - name: AddressSanitizer + UndefinedBehaviorSanitizer
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          cmake -S engine -B build/asan -G Ninja -DH2_BUILD_TESTS=ON -DH2_SANITIZE=address
+          cmake --build build/asan
+          mkdir -p build/asan/out
+          build/asan/h2engine_tests build/asan/out resources/drumkits/TR808EmulationKit/808_Clap.flac
+          build/asan/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac 3000 5
+
+      # Accès concurrents entre le fil audio (sans verrou) et les autres fils.
+      - name: ThreadSanitizer
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: |
+          # Les noyaux récents placent la mémoire trop au hasard pour TSan : on réduit l'entropie.
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          cmake -S engine -B build/tsan -G Ninja -DH2_BUILD_TESTS=ON -DH2_SANITIZE=thread
+          cmake --build build/tsan
+          build/tsan/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac 100 5
+
