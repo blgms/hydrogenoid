@@ -34,6 +34,7 @@ struct TransportInfo {
     float bpm = 120.0f;
     int cycleLength = kTicksPerBar44;
     bool clockLocked = false;     // following an external MIDI clock
+    int countInBeats = 0;         // beats left in the count-in (0 = none)
 };
 
 struct MidiConfig {
@@ -81,7 +82,9 @@ public:
     void collectGarbage();
 
     // ---- Transport ----------------------------------------------------------
-    void play();
+    // countInBars > 0: that many bars of metronome clicks first (accent on each
+    // bar), then the transport starts exactly at the end of the count-in.
+    void play(int countInBars = 0);
     void stop(bool rewind = true);
     void locate(long long tick);
     void setMode(PlaybackMode mode);
@@ -187,6 +190,8 @@ private:
     double ticksToColumnEnd(double tick) const;   // song mode with timeline
     bool timelineActive() const;
     void stopTransportInternal(bool rewind);
+    void startCountIn(int bars);
+    void beginPlayback();
     void ensureReverb(int instrument);   // non real-time side
 
     const int sampleRate_;
@@ -298,6 +303,10 @@ private:
     bool clockContinuePending_ = false;
     bool clockLocked_ = false;
 
+    // Count-in before playback.
+    long long countInFramesLeft_ = 0;
+    double countInBeatFrames_ = 1.0;
+
     Random random_;
 
     // Shared with the UI.
@@ -309,6 +318,7 @@ private:
     std::atomic<float> uiBpm_{120.0f};
     std::atomic<int> uiCycleLength_{kTicksPerBar44};
     std::atomic<bool> uiClockLocked_{false};
+    std::atomic<int> uiCountInBeats_{0};
     AtomicFloat peakL_[kMaxInstruments];
     AtomicFloat peakR_[kMaxInstruments];
     AtomicFloat uiGr_[kMaxInstruments];

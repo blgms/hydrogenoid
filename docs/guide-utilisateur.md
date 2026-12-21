@@ -45,7 +45,7 @@ Décompressez `Hydrogenoid-0.4.0-windows-x64.zip`, puis double-cliquez sur
 
 | Bouton | Rôle |
 |---|---|
-| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, journal de session |
+| ☰ | Menu : nouvelle chanson, ouvrir, enregistrer, exports (WAV, .h2song, MIDI), imports, MIDI et DR-101, pads de la DR-101, kits en ligne, journal de session, préférences |
 | ■ | Arrêt et retour au début |
 | ▶ / ❚❚ | Lecture / pause |
 | ● | Enregistrement en direct (pads, contrôleur MIDI) |
@@ -105,8 +105,12 @@ plus de 16 instruments (GMRockKit en a 18), les boutons **1–16 / 17–18** cha
 DR-101 joue la page affichée. Le bouton **DR-101** (vert quand elle est branchée) ouvre le
 réglage de ses pads (§ 9). Chaque frappe reçue de la DR-101 fait clignoter le pad à l'écran.
 
-Pour enregistrer : mettez en lecture (mode Pattern), activez ● puis jouez ; les frappes sont
+Pour enregistrer : activez ●, puis lancez la lecture (mode Pattern) et jouez ; les frappes sont
 calées sur la grille choisie dans l'éditeur de pattern. Toute la prise s'annule en une fois (↶).
+Quand ● est armé, la lecture démarre après un **décompte** d'une mesure (un clic par temps,
+« Décompte 4, 3, 2, 1 » dans l'affichage de position) : réglable à aucun, 1 ou 2 mesures dans
+☰ › **Préférences…**. Sans enregistrement, pas de décompte : rien ne part en trop vers
+l'enregistreur multipiste.
 
 ---
 

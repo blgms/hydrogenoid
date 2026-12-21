@@ -39,7 +39,7 @@ object NativeBridge {
     @JvmStatic external fun nSongCommit(handle: Long, builder: Long)
     @JvmStatic external fun nSongDiscard(builder: Long)
 
-    @JvmStatic external fun nPlay(handle: Long)
+    @JvmStatic external fun nPlay(handle: Long, countInBars: Int)
     @JvmStatic external fun nStop(handle: Long, rewind: Boolean)
     @JvmStatic external fun nLocate(handle: Long, tick: Long)
     @JvmStatic external fun nSetMode(handle: Long, mode: Int)

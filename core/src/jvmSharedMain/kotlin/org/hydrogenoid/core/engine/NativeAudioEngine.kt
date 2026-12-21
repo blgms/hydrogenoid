@@ -14,7 +14,7 @@ import org.hydrogenoid.core.model.Song
 class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : AudioEngine {
 
     private var handle: Long = NativeBridge.nCreate(requestedSampleRate, bufferFrames)
-    private val transportBuffer = DoubleArray(8)
+    private val transportBuffer = DoubleArray(9)
     private var running = false
 
     override val sampleRate: Int = NativeBridge.nSampleRate(handle)
@@ -119,7 +119,7 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
         NativeBridge.nSongCommit(handle, builder)
     }
 
-    override fun play() = NativeBridge.nPlay(handle)
+    override fun play(countInBars: Int) = NativeBridge.nPlay(handle, countInBars)
     override fun stopTransport(rewind: Boolean) = NativeBridge.nStop(handle, rewind)
     override fun locate(tick: Long) = NativeBridge.nLocate(handle, tick)
     override fun setMode(mode: PlaybackMode) = NativeBridge.nSetMode(handle, if (mode == PlaybackMode.SONG) 1 else 0)
@@ -143,6 +143,7 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
             bpm = b[5].toFloat(),
             cycleLength = b[6].toInt(),
             clockLocked = b[7] != 0.0,
+            countInBeats = b[8].toInt(),
         )
     }
 

@@ -21,6 +21,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 - Écrans étroits (moins de 380 dp) : barre de tempo compacte et boucle en icône, rien n'est coupé.
 - Journal (Android) : les alertes mémoire distinguent la mémoire faible pendant l'utilisation de
   la simple mise en arrière-plan.
+- Moteur natif : version 5 (décompte).
 - CI : actions GitHub à jour ; l'APK release (R8) est installé et lancé dans un **émulateur
   Android 13** à écran de Redmi (393 dp) à chaque push : démarrage, 2 000 frappes aléatoires en
   quatre séries, journal et captures d'écran en artefacts. Premier lancement réel de l'appli sous
@@ -28,6 +29,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ### Ajouté
 
+- **Décompte avant une prise** : quand l'enregistrement ● est armé, la lecture démarre après
+  1 mesure de clics (aucun, 1 ou 2 au choix dans ☰ › Préférences), calée à l'échantillon près sur
+  la mesure qui va jouer (signature comprise) ; « Décompte 4, 3, 2, 1 » dans l'affichage de
+  position. Sans enregistrement, pas de décompte.
+- Écran **Préférences** (réglages de l'appli, hors chanson).
 - **DR-101 : jouer un pattern précis depuis un pad** (action « Jouer un pattern choisi ») : le
   pattern démarre à la fin de celui en cours, la lecture se lance si elle était arrêtée, comme
   l'action « select and play pattern » d'Hydrogen ; idéal pour arranger un morceau en direct.

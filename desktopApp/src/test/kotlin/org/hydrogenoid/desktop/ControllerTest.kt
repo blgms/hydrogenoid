@@ -95,9 +95,11 @@ private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine 
         triggers += index to velocity
         inner.trigger(index, velocity)
     }
-    override fun play() {
+    @Volatile var lastCountIn = -1
+    override fun play(countInBars: Int) {
         playCalls++
-        inner.play()
+        lastCountIn = countInBars
+        inner.play(countInBars)
     }
 }
 
@@ -401,6 +403,27 @@ class Dr101AndOnlineKitsTest {
         onMain { controller.refreshMidiInputs() }
         settle(200)
         assertNull(controller.state.value.midiConnected)
+    }
+
+    @Test
+    fun countInOnlyForRecordedTakes() {
+        val controller = newController()
+        // Simple lecture : pas de décompte (rien en trop vers l'enregistreur).
+        onMain { controller.togglePlay() }
+        assertEquals(0, engine.lastCountIn)
+        // Enregistrement armé : une mesure par défaut, puis le réglage choisi.
+        onMain {
+            controller.toggleRecording()
+            controller.togglePlay()
+        }
+        assertEquals(1, engine.lastCountIn)
+        onMain {
+            controller.setCountInBars(2)
+            controller.togglePlay()
+        }
+        assertEquals(2, engine.lastCountIn)
+        settle(300)
+        assertEquals("2", FileStorage(data).loadSettings()["record.countIn"])
     }
 
     @Test

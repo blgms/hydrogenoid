@@ -387,6 +387,43 @@ static void testInt16Samples(const std::string& dir) {
     }
 }
 
+// Décompte d'une mesure à 120 BPM : quatre clics (un par noire, 24 000 trames),
+// puis la première note du pattern pile 2 s après le départ ; un arrêt annule le décompte.
+static void testCountIn() {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    setupPatternMode(e, kit, p, 120.0f);
+    e.setMetronome(false, 1.0f);   // les clics du décompte sonnent même sans métronome
+    render(e, 64);
+    e.play(1);
+    const auto x = render(e, 98000);
+    for (int k = 0; k < 4; ++k) {
+        float peak = 0.0f;
+        for (int i = k * 24000; i < k * 24000 + 600; ++i) peak = std::max(peak, std::fabs(x[i]));
+        CHECK(peak > 0.05f, "count-in click %d (peak %f)", k, peak);
+    }
+    CHECK(std::fabs(x[96000] - 1.0f) < 1e-4f, "first note exactly at the end of the count-in: %f", x[96000]);
+    CHECK(std::fabs(x[95999]) < 1e-6f && std::fabs(x[90000]) < 1e-6f, "silence just before the downbeat");
+    const TransportInfo t = e.transport();
+    CHECK(t.playing && t.countInBeats == 0, "transport running after the count-in");
+
+    e.stop(true);
+    render(e, 64);
+    e.play(2);
+    render(e, 30000);
+    const TransportInfo during = e.transport();
+    CHECK(!during.playing && during.countInBeats == 7, "during a 2-bar count-in: %d beats left", during.countInBeats);
+    e.stop(true);
+    const auto y = render(e, 200000);
+    float rest = 0.0f;
+    for (float v : y) rest = std::max(rest, std::fabs(v));
+    CHECK(rest < 1e-6f && !e.transport().playing, "stop cancels the count-in (peak %f)", rest);
+}
+
 // Les nombres dénormaux sont remis à zéro pendant le rendu, puis le mode est rétabli.
 static void testNoDenormals() {
     volatile float tiny = 1.0e-39f;   // dénormal
@@ -513,6 +550,7 @@ int main(int argc, char** argv) {
     testDiagnostics();
     testInt16Samples(dir);
     testNoDenormals();
+    testCountIn();
     testMidiClockSync();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);

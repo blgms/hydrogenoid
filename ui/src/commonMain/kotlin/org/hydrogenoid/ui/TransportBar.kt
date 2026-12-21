@@ -179,10 +179,15 @@ private fun PositionDisplay(controller: AppController, modifier: Modifier = Modi
         modifier.height(34.dp).clip(RoundedCornerShape(5.dp)).background(Color(20, 24, 30)).padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text + if (t.clockLocked) "  ⏱" else "", fontFamily = FontFamily.Monospace,
-            color = if (t.playing) H2Colors.highlight else H2Colors.textDim, fontSize = 14.sp, maxLines = 1,
-        )
+        if (t.countInBeats > 0) {
+            // Décompte avant une prise : temps restants.
+            Text("Décompte ${t.countInBeats}", fontFamily = FontFamily.Monospace, color = H2Colors.red, fontSize = 14.sp, maxLines = 1)
+        } else {
+            Text(
+                text + if (t.clockLocked) "  ⏱" else "", fontFamily = FontFamily.Monospace,
+                color = if (t.playing) H2Colors.highlight else H2Colors.textDim, fontSize = 14.sp, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -238,6 +243,7 @@ private fun MainMenu(controller: AppController, state: AppState, onDialog: (AppD
             item("Pads de la DR-101…") { onDialog(AppDialog.PAD_MAP) }
             if (controller.onlineKitsAvailable) item("Kits en ligne (hydrogen-music.org)…") { onDialog(AppDialog.ONLINE_KITS) }
             item("Journal de session…") { onDialog(AppDialog.JOURNAL) }
+            item("Préférences…") { onDialog(AppDialog.PREFERENCES) }
             item("À propos…") { onDialog(AppDialog.ABOUT) }
         }
     }

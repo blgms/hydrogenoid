@@ -51,7 +51,7 @@ enum class Screen(val label: String, val icon: ImageVector) {
     KIT("Kit", H2Icons.Kit),
 }
 
-enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, PAD_MAP, JOURNAL, ONLINE_KITS, ABOUT }
+enum class AppDialog { OPEN_SONG, EXPORT_AUDIO, SONG_INFO, MIDI, PAD_MAP, JOURNAL, ONLINE_KITS, PREFERENCES, ABOUT }
 
 /** Interface complète de Hydrogenoid (Android et PC). */
 @Composable
@@ -148,6 +148,7 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             AppDialog.PAD_MAP -> PadMapDialog(controller, state) { dialog = null }
             AppDialog.JOURNAL -> JournalDialog(controller, state) { dialog = null }
             AppDialog.ONLINE_KITS -> OnlineKitsDialog(controller, state) { dialog = null }
+            AppDialog.PREFERENCES -> PreferencesDialog(controller, state) { dialog = null }
             AppDialog.ABOUT -> AboutDialog(controller) { dialog = null }
             null -> {}
         }

@@ -161,7 +161,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 4; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 5; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -357,7 +357,7 @@ JNI_FN(void, nSongDiscard)(JNIEnv*, jclass, jlong builder) { delete reinterpret_
 
 // ---- Transport ---------------------------------------------------------------------
 
-JNI_FN(void, nPlay)(JNIEnv*, jclass, jlong handle) { H(handle)->engine->play(); }
+JNI_FN(void, nPlay)(JNIEnv*, jclass, jlong handle, jint countInBars) { H(handle)->engine->play(countInBars); }
 JNI_FN(void, nStop)(JNIEnv*, jclass, jlong handle, jboolean rewind) { H(handle)->engine->stop(rewind == JNI_TRUE); }
 JNI_FN(void, nLocate)(JNIEnv*, jclass, jlong handle, jlong tick) { H(handle)->engine->locate(tick); }
 JNI_FN(void, nSetMode)(JNIEnv*, jclass, jlong handle, jint mode) {
@@ -376,13 +376,14 @@ JNI_FN(void, nSetGroove)(JNIEnv*, jclass, jlong handle, jfloat swing, jfloat hum
     H(handle)->engine->setGroove(swing, humanizeTime, humanizeVelocity);
 }
 
-// out: [playing, mode, tick, column, tickInColumn, bpm, cycleLength, clockLocked]
+// out: [playing, mode, tick, column, tickInColumn, bpm, cycleLength, clockLocked, countInBeats]
 JNI_FN(void, nTransport)(JNIEnv* env, jclass, jlong handle, jdoubleArray out) {
     const TransportInfo t = H(handle)->engine->transport();
-    const jdouble values[8] = {t.playing ? 1.0 : 0.0, static_cast<double>(t.mode), t.tick,
+    const jdouble values[9] = {t.playing ? 1.0 : 0.0, static_cast<double>(t.mode), t.tick,
                                static_cast<double>(t.column), t.tickInColumn, static_cast<double>(t.bpm),
-                               static_cast<double>(t.cycleLength), t.clockLocked ? 1.0 : 0.0};
-    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(8, env->GetArrayLength(out)), values);
+                               static_cast<double>(t.cycleLength), t.clockLocked ? 1.0 : 0.0,
+                               static_cast<double>(t.countInBeats)};
+    env->SetDoubleArrayRegion(out, 0, std::min<jsize>(9, env->GetArrayLength(out)), values);
 }
 
 // ---- Mixer ---------------------------------------------------------------------------

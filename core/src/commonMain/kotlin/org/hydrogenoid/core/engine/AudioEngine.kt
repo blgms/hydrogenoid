@@ -18,6 +18,8 @@ data class TransportState(
     val cycleLength: Int = 192,
     /** Le tempo suit une horloge MIDI externe. */
     val clockLocked: Boolean = false,
+    /** Temps restants du décompte avant le départ (0 : pas de décompte en cours). */
+    val countInBeats: Int = 0,
 )
 
 /** Niveaux crête par instrument (gauche, droite) et réduction de gain du compresseur. */
@@ -83,7 +85,8 @@ interface AudioEngine {
     /** Charge les patterns, la séquence et le tempo de la chanson. */
     fun loadSong(song: Song)
 
-    fun play()
+    /** [countInBars] > 0 : autant de mesures de clics avant le départ, calé à l'échantillon près. */
+    fun play(countInBars: Int = 0)
     fun stopTransport(rewind: Boolean)
     fun locate(tick: Long)
     fun setMode(mode: PlaybackMode)

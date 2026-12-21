@@ -183,9 +183,10 @@ void Engine::collectGarbage() {
     sampleCache_.purgeUnused();
 }
 
-void Engine::play() {
+void Engine::play(int countInBars) {
     Command c;
     c.type = CommandType::Play;
+    c.i[0] = std::max(0, std::min(countInBars, 8));
     push(c);
 }
 
@@ -410,6 +411,7 @@ TransportInfo Engine::transport() const {
     t.bpm = uiBpm_.load(std::memory_order_relaxed);
     t.cycleLength = uiCycleLength_.load(std::memory_order_relaxed);
     t.clockLocked = uiClockLocked_.load(std::memory_order_relaxed);
+    t.countInBeats = uiCountInBeats_.load(std::memory_order_relaxed);
     return t;
 }
 
@@ -498,8 +500,54 @@ void Engine::applySwaps() {
     }
 }
 
+void Engine::beginPlayback() {
+    playing_ = true;
+    queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+}
+
+// Clicks on every beat of `bars` bars of what is about to play (the pattern
+// cycle, or the song column at the play position), accent on each bar; the
+// transport starts when they are over (see processPlanar).
+void Engine::startCountIn(int bars) {
+    int barTicks = kTicksPerBar44;
+    int denominator = 4;
+    if (mode_ == PlaybackMode::Song && song_->lengthTicks > 0) {
+        const long long st = std::max(0LL, songTick(static_cast<long long>(tick_)));
+        const SongColumn& col = song_->columns[song_->columnAtTick(st)];
+        barTicks = col.length;
+        for (int p : col.patterns) {
+            if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
+                denominator = song_->patterns[p].denominator;
+                break;
+            }
+        }
+    } else {
+        barTicks = cycleLength_;
+        for (int k = 0; k < selectionCount_; ++k) {
+            const int p = selection_[k];
+            if (p >= 0 && p < static_cast<int>(song_->patterns.size())) {
+                denominator = song_->patterns[p].denominator;
+                break;
+            }
+        }
+    }
+    barTicks = std::max(1, barTicks);
+    const int beatTicks = std::max(1, kTicksPerBar44 / std::max(1, denominator));   // 48 = noire, 24 = croche
+    const int beatsPerBar = std::max(1, (barTicks + beatTicks - 1) / beatTicks);
+    const double fpt = framesPerTick(tempoAtTick(tick_));
+    countInBeatFrames_ = std::max(1.0, beatTicks * fpt);
+    for (int k = 0; k < beatsPerBar * bars; ++k) {
+        PendingNote n;
+        n.frame = frame_ + static_cast<long long>(std::llround(k * countInBeatFrames_));
+        n.instrument = (k % beatsPerBar == 0) ? -1 : -2;
+        insertPending(n);
+    }
+    countInFramesLeft_ = std::max(1LL, static_cast<long long>(std::llround(static_cast<double>(barTicks) * fpt * bars)));
+}
+
 void Engine::stopTransportInternal(bool rewind) {
     playing_ = false;
+    countInFramesLeft_ = 0;
     noteQueueSize_ = 0;
     clockStartPending_ = false;
     clockContinuePending_ = false;
@@ -527,11 +575,14 @@ void Engine::stopTransportInternal(bool rewind) {
 void Engine::applyCommand(const Command& c) {
     switch (c.type) {
     case CommandType::Play:
-        if (!playing_) {
+        if (!playing_ && countInFramesLeft_ <= 0) {
             if (mode_ == PlaybackMode::Song && song_->lengthTicks <= 0) break;
-            playing_ = true;
             noteQueueSize_ = 0;
-            queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+            if (c.i[0] > 0) {
+                startCountIn(c.i[0]);
+            } else {
+                beginPlayback();
+            }
         }
         break;
     case CommandType::Stop:
@@ -1274,12 +1325,14 @@ void Engine::processPlanar(float* outL, float* outR, int frames) {
     ScopedNoDenormals noDenormals;
     int done = 0;
     while (done < frames) {
-        const int n = std::min(kMaxBlock, frames - done);
+        int n = std::min(kMaxBlock, frames - done);
         applySwaps();
         Command c;
         while (commands_.pop(c)) applyCommand(c);
         MidiEvent e;
         while (midi_.pop(e)) handleMidi(e);
+        // Décompte : le bloc s'arrête pile à sa fin, le transport démarre au bloc suivant.
+        if (countInFramesLeft_ > 0 && countInFramesLeft_ < n) n = static_cast<int>(countInFramesLeft_);
 
         scheduleNotes(n);
         startDueNotes(n);
@@ -1287,9 +1340,20 @@ void Engine::processPlanar(float* outL, float* outR, int frames) {
         if (playing_) advanceTransport(n);
         frame_ += n;
         done += n;
+        if (countInFramesLeft_ > 0) {
+            countInFramesLeft_ -= n;
+            if (countInFramesLeft_ <= 0) {
+                countInFramesLeft_ = 0;
+                beginPlayback();
+            }
+        }
     }
 
     uiPlaying_.store(playing_, std::memory_order_relaxed);
+    uiCountInBeats_.store(countInFramesLeft_ > 0
+                              ? static_cast<int>(std::ceil(static_cast<double>(countInFramesLeft_) / countInBeatFrames_ - 1e-9))
+                              : 0,
+                          std::memory_order_relaxed);
     uiMode_.store(static_cast<int>(mode_), std::memory_order_relaxed);
     uiTick_.store(tick_, std::memory_order_relaxed);
     uiBpm_.store(tempoAtTick(tick_), std::memory_order_relaxed);
