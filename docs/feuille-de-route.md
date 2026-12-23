@@ -2,8 +2,7 @@
 
 Améliorations prévues après la 0.4.0, de la plus utile à la plus lourde. Chaque ligne renvoie à son
 ticket sur le dépôt [totorock-91/hydrogenoid](https://github.com/totorock-91/hydrogenoid/issues), où se
-suit l'avancement. « Fait » : livré sur la branche `ameliorations` (PR interne #21 du fork), en
-attente de version.
+suit l'avancement. « Fait » : livré dans la 0.5.0 (2026-12-21).
 
 ## 1. Vérifier que tout marche vraiment
 

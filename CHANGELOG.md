@@ -3,7 +3,7 @@
 Tous les changements notables du logiciel sont consignés ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), numérotation
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
-[HISTORIQUE.md](HISTORIQUE.md).
+[docs/historique.md](docs/historique.md).
 
 ## [Non publié]
 
