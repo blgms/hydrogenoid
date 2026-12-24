@@ -128,6 +128,9 @@ internal class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine
         outputCalls += "start"
         return true
     }
+    /** Sortie simulée : celle qui joue, que le moteur change tout seul si elle est débranchée. */
+    @Volatile var output: String? = null
+    override fun description(): String = output ?: inner.description()
     /** Derniers patterns demandés au moteur (mode pattern). */
     @Volatile var selection: List<Int> = emptyList()
     override fun setPatternSelection(patterns: List<Int>, immediate: Boolean) {
@@ -521,6 +524,18 @@ class Dr101AndOnlineKitsTest {
         onMain { second.setAudioBufferFrames(0) }
         assertEquals(0, second.state.value.audioBufferFrames)
         assertEquals("tampon 0", engine.outputCalls.last())
+    }
+
+    @Test
+    fun outputNameFollowsAnUnpluggedInterface() {
+        val controller = newController()
+        engine.output = "PulseAudio — Carte USB"
+        onMain { controller.setAudioOutputDevice("Carte USB") }
+        assertEquals("PulseAudio — Carte USB", controller.state.value.audioDescription)
+        // Débranchée : le moteur est passé tout seul sur la sortie du système ; le choix, lui, reste.
+        engine.output = "PulseAudio — Haut-parleurs"
+        waitFor("nom de la nouvelle sortie") { controller.state.value.audioDescription == "PulseAudio — Haut-parleurs" }
+        assertEquals("Carte USB", controller.state.value.audioDevice)
     }
 
     @Test

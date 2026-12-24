@@ -858,3 +858,26 @@ sécurité chez eux : la CI ne pouvait plus assembler le paquet Windows.
 - Version **0.8.2** (versionCode 24), pour Android, Linux et Windows : les corrections de la relecture et le
   Java du paquet Windows, fixé et vérifié (21.0.13.1+2, toujours le plus récent des Temurin 21).
 - L'APK est signé par la CI avec la même clé que la 0.8.1 : il s'installe par-dessus, sans rien perdre.
+
+---
+
+## 2026-12-24 — Sortie audio débranchée sur PC : vérifié, puis corrigé
+
+> oui […]
+
+Le doute noté plus haut était fondé, et le défaut plus grave que prévu. Essayé sur des serveurs de son
+privés (PipeWire, PulseAudio) avec deux sorties virtuelles, dont une « USB » retirée pendant la lecture.
+
+- **Sortie choisie, Linux** : le serveur de son tue le flux et miniaudio ne le voit pas. Silence définitif,
+  position arrêtée, sortie toujours annoncée ouverte ; ensuite, fermer l'appli ou changer de sortie la
+  figeait : `ma_device_uninit` attend un fil audio que plus rien ne réveille.
+- **Sortie choisie, Windows** (essayé sous Wine) : silence définitif aussi, sans blocage.
+- **Sortie du système** : PipeWire et PulseAudio déplacent le flux eux-mêmes ; sous Windows, miniaudio s'en charge
+  (lu dans son code).
+- **Correction** (`audio_device_miniaudio.cpp`) : le fil audio est réveillé avant la fermeture ; un petit fil
+  regarde deux fois par seconde si la sortie joue encore, la rouvre sur celle du système, puis revient sur la
+  sortie choisie quand elle réapparaît. Les Préférences affichent la sortie qui joue vraiment.
+- **Vérifié** : `h2engine_device` (12 vérifications, dont l'arrêt juste après un débranchement et le serveur de
+  son redémarré) échoue sur la 0.8.2 et passe maintenant, AddressSanitizer compris ; il tourne dans la CI.
+- **Pas vérifié** : une vraie carte USB, un vrai Windows, et sous Wine le retour sur la sortie rebranchée (sa
+  liste des sorties est figée au démarrage).

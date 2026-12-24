@@ -31,6 +31,7 @@ dans `.github/workflows/build.yml`.
 ./gradlew :core:jvmTest :desktopApp:test     # formats, contrôleur, DR-101 simulée, kits en ligne (serveur local)
 cmake -S engine -B build/et -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/et && build/et/h2engine_tests /tmp
 build/et/h2engine_robustness resources/drumkits/TR808EmulationKit/808_Clap.flac   # fichiers abîmés + stress des fils
+build/et/h2engine_device                     # sortie audio débranchée (Linux, avec son propre serveur PulseAudio)
 ./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/tmp/captures   # captures d'écran sans écran
 ```
 

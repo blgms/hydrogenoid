@@ -336,13 +336,16 @@ class AppController(
         }
     }
 
-    /** Signale dans le journal les problèmes que le fil audio ne peut pas raconter lui-même. */
+    /** Latence et nom de la sortie : ils changent aussi sans l'appli (carte son débranchée, puis rebranchée). */
     private fun refreshAudioInfo() {
         val info = runCatching { engine.audioInfo() }.getOrNull()
             ?.let { it.copy(latencyMs = (it.latencyMs * 2).roundToInt() / 2.0) }   // au demi-milliseconde : pas de rafraîchissement inutile
         if (info != _audioInfo.value) _audioInfo.value = info
+        val description = runCatching { engine.description() }.getOrDefault("")
+        if (description != _state.value.audioDescription) _state.update { it.copy(audioDescription = description) }
     }
 
+    /** Signale dans le journal les problèmes que le fil audio ne peut pas raconter lui-même. */
     private fun checkEngineStats() {
         refreshAudioInfo()
         val now = runCatching { engine.stats() }.getOrNull() ?: return

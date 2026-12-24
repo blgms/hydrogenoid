@@ -142,8 +142,10 @@ l'enregistreur multipiste.
 décrochages depuis le lancement. Un tampon plus petit rend les pads (et la DR-101) plus réactifs ;
 si le son craque et que les décrochages augmentent, prenez un tampon plus grand. Sur Android le
 réglage s'applique tout de suite ; sur PC la sortie est rouverte (court silence), et on y choisit
-aussi le périphérique de sortie (carte son USB, HDMI…). Sur PC, PipeWire/PulseAudio impose souvent
-sa propre taille de tampon : la latence affichée est celle réellement obtenue.
+aussi le périphérique de sortie (carte son USB, HDMI…). S'il est débranché pendant la lecture, le son
+passe sur la sortie du système, puis revient sur lui dès qu'il est rebranché. Sur PC,
+PipeWire/PulseAudio impose souvent sa propre taille de tampon : la latence affichée est celle
+réellement obtenue.
 
 ---
 

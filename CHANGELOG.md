@@ -5,6 +5,22 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
+## [Non publié]
+
+### Corrigé
+
+- **PC : sortie audio débranchée pendant la lecture** (carte son USB choisie dans les Préférences). Le
+  son s'arrêtait pour de bon, même une fois la carte rebranchée ; sous Linux, l'appli restait en plus
+  figée dès qu'on la fermait ou qu'on changeait de sortie. Le son passe maintenant sur la sortie du
+  système en moins d'une seconde, comme sur Android, puis revient sur la carte dès qu'elle est
+  rebranchée. De même si le serveur de son (PipeWire, PulseAudio) redémarre.
+- PC : une sortie choisie qui refuse de s'ouvrir ne laisse plus l'appli muette, la sortie du système la
+  remplace.
+
+### Modifié
+
+- Tests : 1 de plus (113 en tout), et un programme de test de la sortie audio du PC (`h2engine_device`).
+
 ## [0.8.2] - 2026-12-24
 
 Défauts trouvés en relisant tout le code, chacun reproduit puis couvert par un test. S'installe
