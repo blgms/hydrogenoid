@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.mapNotNull
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.BusyKind
 
@@ -75,16 +77,17 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             { action -> if (controller.state.value.modified) pendingReplace = action else action() }
         }
 
-        LaunchedEffect(state.message) {
-            val m = state.message ?: return@LaunchedEffect
-            controller.consumeMessage()
-            snackbar.showSnackbar(m)
+        // Un nouveau message remplace celui qui est affiché ; le vider de l'état ne l'efface pas de l'écran.
+        LaunchedEffect(controller) {
+            controller.state.mapNotNull { it.message }.collectLatest {
+                controller.consumeMessage()
+                snackbar.showSnackbar(it)
+            }
         }
         LaunchedEffect(screen) { controller.setMetersEnabled(screen == Screen.MIXER) }
 
         CompositionLocalProvider(LocalReplaceGuard provides replaceGuard) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
             containerColor = H2Colors.window,
         ) { padding ->
             // Marges des barres et de l'encoche : déclarées prises, sinon les barres de navigation les ajoutent encore.
@@ -132,6 +135,8 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
                                 Screen.MIXER -> MixerScreen(controller, state, Modifier.fillMaxSize())
                                 Screen.KIT -> KitScreen(controller, state, Modifier.fillMaxSize(), onDialog = { dialog = it })
                             }
+                            // Dans l'écran affiché : la navigation reste libre.
+                            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                         }
                     }
                     if (compact && !landscape) {

@@ -25,6 +25,7 @@ import org.hydrogenoid.core.app.OnlineKit
 import org.hydrogenoid.core.app.OnlineKitIndex
 import org.hydrogenoid.core.app.OnlineLibrary
 import org.hydrogenoid.core.app.OnlineLibraryItem
+import org.hydrogenoid.ui.App
 import org.hydrogenoid.ui.H2Colors
 import org.hydrogenoid.ui.HydrogenoidTheme
 import org.hydrogenoid.ui.OnlineKitsDialog
@@ -59,6 +60,29 @@ internal class DialogsTest : ControllerFixture() {
         }
         sendPointerEvent(PointerEventType.Release, to)
         render(System.nanoTime())
+    }
+
+    @Test
+    fun aMessageStaysOnScreenAboveTheNavigationBar() {
+        val c = newController()
+        ImageComposeScene(393, 851, Density(1f)) { App(c) }.use { scene ->
+            var time = 0L
+            fun halfASecondLater(): PixelMap {
+                repeat(10) {
+                    time += 50_000_000
+                    scene.render(time)
+                }
+                return scene.render(time).toComposeImageBitmap().toPixelMap()
+            }
+            val before = halfASecondLater()
+            onMain { c.deletePattern() }   // « Il faut garder au moins un pattern. »
+            repeat(3) {
+                val now = halfASecondLater()
+                val changed = (0 until 851).filter { y -> (0 until 393).any { x -> now[x, y] != before[x, y] } }
+                assertTrue(changed.size > 30, "message effacé : ${changed.size} lignes changées")
+                assertTrue(changed.last() < 851 - 64, "barre de navigation couverte : ligne ${changed.last()}")
+            }
+        }
     }
 
     @Test
