@@ -12,6 +12,9 @@ import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.format.Json
 import org.hydrogenoid.core.format.MidiFileReader
 import org.hydrogenoid.core.format.MidiSongConverter
+import org.hydrogenoid.core.io.PreviousAppPatterns
+import org.hydrogenoid.core.model.Drumkit
+import org.hydrogenoid.core.model.Instrument
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -45,6 +48,8 @@ class ParserFuzzTest {
         File(res, "online/drumkit_list-sample.xml").let { out += Case("liste XML des kits", it.readBytes(), text { s -> OnlineKitIndexParser.parse(s) }) }
         File(res, "online/library-sample.json").let { out += Case("index des patterns", it.readBytes(), text { s -> OnlineLibraryParser.parse(s) }) }
         File(res, "online/index-sample.json").let { out += Case("JSON", it.readBytes(), text { s -> Json.parse(s) }) }
+        val kit = Drumkit("K", instruments = (0 until 16).map { Instrument(id = it, name = "I$it") })
+        File(res, "previous-app/patterns.txt").let { out += Case("patterns d'avant la refonte", it.readBytes(), text { s -> PreviousAppPatterns.toSong(s.lines(), kit) }) }
         val demo = H2SongFormat.parse(File(res, "hydrogen-tests/songs/GM_kit_demo1.h2song").readText())
         out += Case("MIDI", MidiSongConverter.export(demo, multiTrack = true), { b -> MidiFileReader.read(b) })
         out += Case("MIDI importé", MidiSongConverter.export(demo, multiTrack = false), { b -> MidiSongConverter.import(b, demo, "MIDI") })

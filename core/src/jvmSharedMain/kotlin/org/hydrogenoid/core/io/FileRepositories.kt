@@ -51,12 +51,9 @@ class FileKitRepository(
         val result = mutableListOf<KitInfo>()
         val seen = mutableSetOf<String>()
         deleteLeftovers(userKitsDir, IMPORT_PREFIX)
-        fun scan(root: File, readOnly: Boolean, bundled: Boolean) {
-            val dirs = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(IMPORT_PREFIX) }?.sortedBy { it.name.lowercase() } ?: return
-            for (dir in dirs) {
-                val xml = File(dir, DRUMKIT_XML)
-                if (!xml.isFile) continue
-                val kit = runCatching { DrumkitFormat.parse(xml.readText(), dir.absolutePath) }.getOrNull() ?: continue
+        fun scan(root: File, readOnly: Boolean, bundled: Boolean, depth: Int = 0) {
+            for (dir in kitDirs(subfolders(root), depth)) {
+                val kit = runCatching { load(dir.path) }.getOrNull() ?: continue
                 if (!seen.add(kit.name)) continue   // le premier trouvé l'emporte (kits utilisateur d'abord)
                 result += KitInfo(
                     name = kit.name, author = kit.author, license = kit.license, info = stripHtml(kit.info),
@@ -65,7 +62,8 @@ class FileKitRepository(
                 )
             }
         }
-        scan(userKitsDir, readOnly = false, bundled = false)
+        // L'appli Android d'avant la refonte déballait une archive avec son propre dossier : drumkits/Kit/Kit.
+        scan(userKitsDir, readOnly = false, bundled = false, depth = 2)
         bundledDirs.forEach { scan(it, readOnly = true, bundled = true) }
         readOnlyDirs.forEach { scan(it, readOnly = true, bundled = false) }
         cache = result
@@ -98,7 +96,7 @@ class FileKitRepository(
                 }
                 else -> ByteArrayInputStream(source.readBytes()).use { KitArchives.extract(it, staging) }
             }
-            val kitDir = findKitDir(staging)
+            val kitDir = kitDirs(listOf(staging), depth = 3).firstOrNull()
                 ?: throw IllegalArgumentException("Aucun drumkit.xml trouvé dans « ${source.displayName} »")
             val kit = DrumkitFormat.parse(File(kitDir, DRUMKIT_XML).readText(), kitDir.absolutePath)
             val target = File(userKitsDir, safeName(kit.name))
@@ -121,10 +119,16 @@ class FileKitRepository(
     @Synchronized
     override fun delete(kit: KitInfo): Boolean {
         if (kit.readOnly) return false
-        val dir = File(kit.directory)
-        if (dir.parentFile?.canonicalPath != userKitsDir.canonicalPath) return false
+        val root = userKitsDir.canonicalFile
+        val dir = File(kit.directory).absoluteFile
+        val parent = dir.parentFile?.canonicalFile
+        if (parent == null || !parent.startsWith(root)) return false
         cache = null
-        return dir.deleteRecursively()
+        val deleted = dir.deleteRecursively()
+        // Kit rangé plus bas : les dossiers devenus vides partent avec lui (delete refuse les autres).
+        var folder: File? = parent
+        while (folder != null && folder != root && folder.delete()) folder = folder.parentFile
+        return deleted
     }
 
     override fun exportH2Drumkit(kit: KitInfo, destinationPath: String) {
@@ -171,18 +175,18 @@ class FileKitRepository(
         return null
     }
 
-    private fun findKitDir(root: File): File? {
-        var level = listOf(root)
-        repeat(4) {
-            level.firstOrNull { File(it, DRUMKIT_XML).isFile }?.let { return it }
-            level = level.flatMap { d -> d.listFiles()?.filter { it.isDirectory } ?: emptyList() }
-        }
-        return null
-    }
-
     companion object {
         const val DRUMKIT_XML = "drumkit.xml"
         private const val IMPORT_PREFIX = ".import-"
+
+        /** Kits parmi [dirs], puis dans les sous-dossiers de ceux qui n'en sont pas, jusqu'à [depth] niveaux plus bas. */
+        internal fun kitDirs(dirs: List<File>, depth: Int): List<File> {
+            val (kits, others) = dirs.partition { File(it, DRUMKIT_XML).isFile }
+            return if (depth == 0 || others.isEmpty()) kits else kits + kitDirs(others.flatMap(::subfolders), depth - 1)
+        }
+
+        private fun subfolders(dir: File): List<File> =
+            dir.listFiles()?.filter { it.isDirectory && !it.name.startsWith(IMPORT_PREFIX) }?.sortedBy { it.name.lowercase() } ?: emptyList()
 
         fun safeName(name: String): String = org.hydrogenoid.core.app.SafeNames.fileName(name, "kit")
 

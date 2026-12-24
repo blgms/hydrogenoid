@@ -30,6 +30,7 @@ import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
 import org.hydrogenoid.core.io.HttpOnlineKitService
+import org.hydrogenoid.core.io.PreviousAppPatterns
 import org.hydrogenoid.core.log.Log
 import org.hydrogenoid.core.log.LogLevel
 import org.hydrogenoid.core.log.SessionLog
@@ -73,7 +74,7 @@ object Session {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + errors)
         val c = AppController(
             engine, kits, storage, platform, scope, Dispatchers.IO, File(app.filesDir, "autosave.h2song").absolutePath,
-            onlineKitService = online, logStore = log,
+            onlineKitService = online, logStore = log, recoverPatterns = { PreviousAppPatterns.read(app.filesDir, kits) },
         )
         created = c
         c.start { SystemClock.elapsedRealtime() }

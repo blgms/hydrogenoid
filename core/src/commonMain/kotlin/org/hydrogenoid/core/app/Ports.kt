@@ -3,6 +3,7 @@ package org.hydrogenoid.core.app
 import org.hydrogenoid.core.model.Drumkit
 import org.hydrogenoid.core.model.Instrument
 import org.hydrogenoid.core.model.Layer
+import org.hydrogenoid.core.model.Song
 
 /** Fichier ou dossier choisi par l'utilisateur (sélecteur Android ou PC). */
 interface ImportSource {
@@ -36,6 +37,9 @@ interface KitRepository {
     /** Chemin absolu de l'échantillon d'une couche, ou null s'il est introuvable. */
     fun resolveSample(instrument: Instrument, layer: Layer, songPath: String?): String?
 }
+
+/** Patterns d'une version précédente de l'appli, réunis dans une chanson. */
+class RecoveredPatterns(val song: Song, val selectedPattern: Int)
 
 /** Accès aux fichiers de l'application (chemins absolus, séparateur « / »). */
 interface Storage {

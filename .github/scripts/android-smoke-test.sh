@@ -1,6 +1,7 @@
 #!/bin/bash
 # Test de l'APK dans l'émulateur Android (CI) : installation, démarrage,
-# absence de plantage, frappes aléatoires (monkey), journal et captures.
+# absence de plantage, frappes aléatoires (monkey), reprise des patterns de
+# l'appli d'avant la refonte, journal et captures.
 # Usage : android-smoke-test.sh <apk>   (résultats dans build/emulator/)
 set -u
 APK=$1
@@ -107,6 +108,33 @@ for serie in 1 2 3 4; do
   sleep 2
   adb exec-out screencap -p > "$OUT/$((serie + 1))-apres-serie-$serie.png"
 done
+
+echo "== Premier lancement avec les données de l'appli d'avant la refonte"
+# Déposées en root, puis rendues à l'appli (propriétaire et contexte SELinux).
+DATA=/data/data/$PKG
+adb shell pm clear "$PKG" > /dev/null
+adb root > /dev/null
+adb wait-for-device
+adb shell mkdir -p "$DATA/files/drumkits/TR808"
+adb push core/src/jvmTest/resources/previous-app/patterns.txt "$DATA/files/" > /dev/null
+adb push resources/drumkits/TR808EmulationKit "$DATA/files/drumkits/TR808/" > /dev/null
+adb shell "cd $DATA && chown -R \$(stat -c %u:%g .) files && chcon -R \$(stat -c %C .) files"
+adb shell am start -W -n "$PKG/.MainActivity" > /dev/null
+for _ in $(seq 30); do
+  journal=$(adb logcat -d -s Hydrogenoid:V | tr -d '\r')
+  grep -q "Message affiché : Patterns de la version précédente" <<< "$journal" && break
+  sleep 1
+done
+sleep 1
+adb exec-out screencap -p > "$OUT/6-patterns-repris.png"
+if grep -q "4 patterns, 16 notes reprises sur 16, kit « TR808EmulationKit »" <<< "$journal" &&
+   grep "Échantillons chargés" <<< "$journal" | tail -1 | grep -q " 0 manquantes" &&
+   adb shell ls "$DATA/files/songs" | grep -q "Mes patterns.h2song"; then
+  echo "patterns et kit repris : OK"
+else
+  echo "ÉCHEC : patterns ou kit de l'appli d'avant la refonte non repris"
+  fail=1
+fi
 
 adb logcat -d > "$OUT/logcat-complet.txt"
 adb logcat -d -s Hydrogenoid:V h2engine:V AndroidRuntime:E DEBUG:V > "$OUT/logcat-hydrogenoid.txt"

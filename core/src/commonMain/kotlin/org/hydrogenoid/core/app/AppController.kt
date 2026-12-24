@@ -148,6 +148,8 @@ class AppController(
     val logStore: SessionLogStore? = null,
     /** Patterns et chansons en ligne (par défaut : le même service que les kits). */
     private val onlineLibraryService: OnlineLibraryService? = onlineKitService as? OnlineLibraryService,
+    /** Patterns laissés par une version précédente de l'appli, cherchés au tout premier lancement. */
+    private val recoverPatterns: () -> RecoveredPatterns? = { null },
 ) {
     /** Écritures (réglages, session, chanson) une par une, dans l'ordre. */
     private val writes = io.limitedParallelism(1)
@@ -239,7 +241,12 @@ class AppController(
             _state.update { it.copy(kits = kitList) }
             Log.i("kit", "Kits disponibles (${kitList.size}) : ${kitList.joinToString { it.name }}")
             val restored = withContext(io) { restoreSession(settings) }
-            if (restored == null) {
+            val recovered = if (restored == null && savedSession.isEmpty()) withContext(io) { recoverPatterns() } else null
+            if (recovered != null) {
+                setSong(recovered.song, withContext(io) { copyToSongs(recovered.song, recovered.song.name) })
+                selectPattern(recovered.selectedPattern)
+                message("Patterns de la version précédente repris dans la chanson « ${recovered.song.name} ».")
+            } else if (restored == null) {
                 val defaultKit = kitList.firstOrNull { it.name == DEFAULT_KIT } ?: kitList.firstOrNull()
                 val kit = defaultKit?.let { k -> withContext(io) { runCatching { kits.load(k.directory) }.getOrNull() } }
                 Log.i("fichier", "Nouvelle chanson avec le kit « ${kit?.name ?: "aucun"} »")
@@ -375,8 +382,8 @@ class AppController(
 
     // ================================================================= chanson / sync
 
-    /** Remplace la chanson. [restored] : session précédente, déjà sur le disque. */
-    private suspend fun setSong(song: Song, path: String?, modified: Boolean, restored: Boolean = false) {
+    /** Remplace la chanson ; sans fichier, elle est à enregistrer. [restored] : session précédente, déjà sur le disque. */
+    private suspend fun setSong(song: Song, path: String?, modified: Boolean = path == null, restored: Boolean = false) {
         val serial = _state.value.songSerial + 1
         if (restored) storage.exclusive { savedSerial = serial }
         undoStack.clear()
@@ -1467,21 +1474,23 @@ class AppController(
             parsed.onFailure { Log.w("fichier", "Chanson « ${source.displayName} » illisible", it) }
             parsed.onSuccess { s ->
                 Log.i("fichier", "Chanson importée : « ${source.displayName} »")
-                val local = withContext(io) {
-                    // Copie locale dans les chansons de l'application, sans jamais écraser une
-                    // autre chanson du même nom (chanson en ligne « Bossa » et la sienne…).
-                    val xml = H2SongFormat.write(s)
-                    val path = freeSongPath(safeFileName(source.displayName.ifBlank { s.name }).removeSuffix(".h2song"), xml)
-                    runCatching { if (!storage.exists(path)) storage.writeText(path, xml) }
-                        .map { path }
-                        .onFailure { Log.w("fichier", "Copie locale de « ${s.name} » impossible : $path", it) }
-                        .getOrNull()
-                }
-                // Copie impossible : la chanson reste ouverte, à enregistrer.
-                setSong(s, local, modified = local == null)
+                setSong(s, withContext(io) { copyToSongs(s, source.displayName.ifBlank { s.name }) })
                 message("Chanson « ${s.name} » ouverte (${s.patterns.size} patterns).")
             }.onFailure { message("Chanson illisible : ${it.message}") }
         }
+    }
+
+    /**
+     * Copie locale dans les chansons de l'application, sans jamais écraser une autre chanson du
+     * même nom (chanson en ligne « Bossa » et la sienne…) ; null si elle est impossible.
+     */
+    private fun copyToSongs(s: Song, name: String): String? {
+        val xml = H2SongFormat.write(s)
+        val path = freeSongPath(safeFileName(name).removeSuffix(".h2song"), xml)
+        return runCatching { if (!storage.exists(path)) storage.writeText(path, xml) }
+            .map { path }
+            .onFailure { Log.w("fichier", "Copie locale de « ${s.name} » impossible : $path", it) }
+            .getOrNull()
     }
 
     fun openSongFile(path: String) {

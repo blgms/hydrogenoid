@@ -14,6 +14,7 @@ import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.engine.RenderRequest
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
+import org.hydrogenoid.core.io.PreviousAppPatterns
 import org.hydrogenoid.core.model.PlaybackMode
 import java.io.File
 import java.nio.file.Files
@@ -61,7 +62,10 @@ internal abstract class ControllerFixture {
         engine = OfflineEngine(NativeAudioEngine(48000))
         platform = TestPlatform(data)
         scope = CoroutineScope(SupervisorJob() + main)
-        val c = AppController(engine, kits, FileStorage(data), platform, scope, io, File(data, "autosave.h2song").absolutePath)
+        val c = AppController(
+            engine, kits, FileStorage(data), platform, scope, io, File(data, "autosave.h2song").absolutePath,
+            recoverPatterns = { PreviousAppPatterns.read(data, kits) },
+        )
         open += c
         onMain { c.start { System.nanoTime() / 1_000_000 * speed } }
         if (ready) waitFor("chanson prête") { c.song.instruments.isNotEmpty() && engine.loads.isNotEmpty() && c.state.value.busy == null }

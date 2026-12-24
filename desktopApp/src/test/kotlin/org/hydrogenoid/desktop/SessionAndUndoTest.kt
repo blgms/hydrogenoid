@@ -455,4 +455,48 @@ internal class SessionAndUndoTest : ControllerFixture() {
             server.stop(0)
         }
     }
+
+    // ------------------------------------------- mise à jour de l'appli d'avant la refonte
+
+    /** Ce qu'elle laisse : ses patterns, et un kit déballé d'une archive avec son propre dossier. */
+    private fun leavePreviousAppData() {
+        File(resources, "common/drumkits/TR808EmulationKit").copyRecursively(File(data, "drumkits/TR808/TR808EmulationKit"))
+        File(repo, "core/src/jvmTest/resources/previous-app/patterns.txt").copyTo(File(data, "patterns.txt"))
+    }
+
+    @Test
+    fun patternsOfThePreviousAppAreTakenOnce() {
+        leavePreviousAppData()
+        val c = newController()
+        waitFor("reprise annoncée") { c.state.value.message != null }
+        assertEquals("Patterns de la version précédente repris dans la chanson « Mes patterns ».", c.state.value.message)
+        assertEquals("Pattern 2", c.state.value.pattern!!.name, "le pattern affiché en dernier")
+        assertEquals(listOf(1), engine.selection, "le même dans le moteur")
+        assertEquals(File(data, "songs/Mes patterns.h2song").absolutePath, c.state.value.songPath)
+        assertFalse(c.state.value.modified, "déjà dans les chansons")
+        assertEquals(emptyList(), c.state.value.missingSamples)
+        assertTrue(sound().drop(44).any { it != 0.toByte() }, "le kit retrouvé joue")
+
+        onMain { c.toggleNote(3, 0) }
+        val changed = c.song.patterns
+        close(c)
+        val next = newController()
+        assertEquals(changed, next.song.patterns, "au retour, la chanson telle que laissée, pas l'ancien fichier")
+        onMain { next.newSong() }
+        waitFor("nouvelle chanson") { next.song.name == "Sans titre" }
+        close(next)
+        assertEquals("Sans titre", newController().song.name)
+        assertEquals(listOf("Mes patterns.h2song"), File(data, "songs").list()!!.toList())
+    }
+
+    @Test
+    fun patternsOfThePreviousAppNeverReplaceASession() {
+        close(newController())
+        leavePreviousAppData()
+        val c = newController()
+        assertEquals("Sans titre", c.song.name)
+        close(c)
+        assertTrue(File(data, "autosave.h2song").delete())
+        assertEquals("Sans titre", newController().song.name, "même si la session est perdue")
+    }
 }
