@@ -705,4 +705,5 @@ choix à retenir :
 - Tests : 94 (54 avant), moteur 1 423 vérifications en normal et sous AddressSanitizer et
   ThreadSanitizer. Écrans comparés avant et après : seuls changent l'éditeur d'échantillon et, d'un
   point, les numéros de la règle.
-- Version **0.5.2** (versionCode 12).
+- Version **0.5.2** (versionCode 12), publiée pour Linux et Windows. Pas d'APK pour l'instant : il doit
+  être signé avec la clé de la 0.5.1 pour pouvoir la mettre à jour ; elle reste la version Android.
