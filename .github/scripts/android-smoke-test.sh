@@ -15,6 +15,9 @@ adb logcat -c
 # Réseau coupé : les frappes aléatoires ne doivent pas lancer de téléchargements de kits.
 adb shell svc wifi disable || true
 adb shell svc data disable || true
+# Pas de boîte « … isn't responding » : celle d'un lanceur Google figé couvrait l'appli et gardait les
+# touches. Un plantage ou un blocage de Hydrogenoid reste vu : le contrôle final lit le journal système.
+adb shell settings put global hide_error_dialogs 1 || true
 
 echo "== Démarrage"
 adb shell am start -W -n "$PKG/.MainActivity" | tee "$OUT/demarrage.txt"
@@ -34,6 +37,7 @@ focus_app() {
     case "$focus" in
       *"$PKG"*) return 0 ;;
       *"Not Responding"*|*"isn't responding"*) echo "fenêtre système au premier plan : $focus" ; adb shell input keyevent KEYCODE_BACK ;;
+      *launcher*) echo "lanceur au premier plan, arrêté : $focus" ; adb shell am force-stop com.google.android.apps.nexuslauncher ;;
     esac
     adb shell am start -n "$PKG/.MainActivity" > /dev/null
     sleep 2
