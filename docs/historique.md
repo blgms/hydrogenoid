@@ -705,5 +705,8 @@ choix à retenir :
 - Tests : 94 (54 avant), moteur 1 423 vérifications en normal et sous AddressSanitizer et
   ThreadSanitizer. Écrans comparés avant et après : seuls changent l'éditeur d'échantillon et, d'un
   point, les numéros de la règle.
-- Version **0.5.2** (versionCode 12), publiée pour Linux et Windows. Pas d'APK pour l'instant : il doit
-  être signé avec la clé de la 0.5.1 pour pouvoir la mettre à jour ; elle reste la version Android.
+- Version **0.5.2** (versionCode 12), publiée pour Linux et Windows, puis pour Android.
+- **Nouvelle clé de signature Android** : la première était rangée dans l'ancien dossier du projet et a
+  disparu avec lui, sans copie. Android refuse donc la mise à jour depuis la 0.5.1 ; la marche à suivre
+  est au § 1 du guide. L'APK publié est celui que la CI a construit à l'étiquette `v0.5.2`, signé à la
+  main. Certificat : SHA-256 `d42d95f8…e0a639c8`. La clé est hors du projet, en deux exemplaires.

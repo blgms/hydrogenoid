@@ -17,7 +17,20 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
    Installer des applications inconnues, sur MIUI).
 3. Lancez **Hydrogenoid**. Au premier lancement, les kits GMRockKit et TR808 sont installés.
 
-Les mises à jour s'installent par-dessus (même signature) : vos chansons sont conservées.
+Les mises à jour s'installent par-dessus : vos chansons sont conservées.
+
+**Exception : passer à la 0.5.2 depuis une version plus ancienne.** Elle est signée avec une nouvelle
+clé (la précédente a été perdue), et Android refuse de l'installer par-dessus. Il faut désinstaller
+l'ancienne, ce qui **efface ses chansons et ses kits**. Avant, dans l'ancienne version :
+
+1. pour chaque chanson à garder : l'ouvrir, puis menu ☰ › **Exporter le .h2song…** ;
+2. pour chaque kit importé ou modifié : onglet **Kit** › **Exporter** (les kits fournis et les kits en
+   ligne se réinstallent).
+
+Désinstallez alors l'ancienne version, installez la nouvelle, puis remettez les kits d'abord
+(onglet **Kit** › **Importer .h2drumkit / .zip**), les chansons ensuite (menu ☰ › **Ouvrir…** ›
+**Importer un fichier .h2song…**). Les préférences et les pads de la DR-101 sont à régler de nouveau.
+
 L'application n'utilise Internet que pour les **kits en ligne** (§ 7) et les **patterns et chansons en
 ligne** (§ 8), quand vous les demandez.
 

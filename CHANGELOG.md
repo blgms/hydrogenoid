@@ -83,6 +83,9 @@ Plantages :
 
 ### Modifié
 
+- **Android : nouvelle clé de signature**, la précédente ayant été perdue. Android refuse d'installer
+  cette version par-dessus une plus ancienne : exporter d'abord ses chansons et ses kits, désinstaller,
+  puis installer (marche à suivre au § 1 du guide). Les prochaines s'installeront par-dessus celle-ci.
 - **Éditeur d'échantillon** : les repères se prennent par leur poignée, début et fin dans la moitié
   haute, boucle dans la moitié basse, comme dans Hydrogen ; l'un pousse les autres. **Appliquer et
   écouter** joue la couche dès qu'elle est rechargée, et ne recharge rien si rien n'a changé.
