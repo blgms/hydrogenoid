@@ -848,3 +848,13 @@ sécurité chez eux : la CI ne pouvait plus assembler le paquet Windows.
   Scoop a enregistrée ce jour-là. Rien à refaire.
 - **En échange** : cette version ne suit plus les mises à jour toute seule. La regarder fait partie des
   étapes d'une publication (didacticiel, partie 7).
+
+---
+
+## 2026-12-24 — Version 0.8.2
+
+> oui […]
+
+- Version **0.8.2** (versionCode 24), pour Android, Linux et Windows : les corrections de la relecture et le
+  Java du paquet Windows, fixé et vérifié (21.0.13.1+2, toujours le plus récent des Temurin 21).
+- L'APK est signé par la CI avec la même clé que la 0.8.1 : il s'installe par-dessus, sans rien perdre.

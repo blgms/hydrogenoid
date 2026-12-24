@@ -5,9 +5,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
-## [Non publié]
+## [0.8.2] - 2026-12-24
 
-Défauts trouvés en relisant tout le code, chacun reproduit puis couvert par un test.
+Défauts trouvés en relisant tout le code, chacun reproduit puis couvert par un test. S'installe
+par-dessus la 0.8.1, sans rien perdre.
 
 ### Corrigé
 
