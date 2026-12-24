@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.8.0-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.8.1-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -35,8 +35,9 @@ Désinstallez alors l'ancienne version, installez la nouvelle, puis remettez les
 **Venir de l'appli de blgms** (dépôt `blgms/hydrogenoid`, avant la refonte). Si Android accepte la mise à
 jour par-dessus, vos patterns s'ouvrent au premier lancement dans la chanson **Mes patterns**, avec
 leur kit et leur tempo ; les kits importés restent dans l'onglet **Kit**. Il faut pour cela que les
-deux APK soient signés avec la même clé, par exemple compilés sur le même ordinateur. Sinon, Android
-demande de désinstaller l'ancienne appli, ce qui **efface ses patterns et ses kits**.
+deux APK soient signés avec la même clé, par exemple compilés sur le même ordinateur. L'APK des
+releases a sa propre clé : Android demande alors de désinstaller l'ancienne appli, ce qui **efface ses
+patterns et ses kits**.
 
 L'application n'utilise Internet que pour les **kits en ligne** (§ 7) et les **patterns et chansons en
 ligne** (§ 8), quand vous les demandez.
@@ -44,7 +45,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.8.0-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.8.1-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -55,7 +56,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.8.0-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.8.1-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -321,7 +322,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.8.0
+## 12. Limites connues de la version 0.8.1
 
 - Zoom en pinçant : essayé avec des doigts simulés, pas encore sur un vrai téléphone.
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé

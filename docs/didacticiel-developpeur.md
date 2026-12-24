@@ -78,9 +78,9 @@ ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (com
 ## 7. Publier une version
 
 ```sh
-tools/release/set-version.sh 0.8.0 22   # versionCode 22 : au-dessus de la 0.7.0 (code 21) de blgms
-# CHANGELOG.md : « ## [Non publié] » devient « ## [0.8.0] - AAAA-MM-JJ », puis commit
-git tag v0.8.0 && git push <dépôt> v0.8.0
+tools/release/set-version.sh 0.8.1   # versionCode : l'actuel + 1, toujours au-dessus de celui de blgms
+# CHANGELOG.md : « ## [Non publié] » devient « ## [0.8.1] - AAAA-MM-JJ », puis commit
+git tag v0.8.1 && git push <dépôt> v0.8.1
 ```
 
 Le tag lance `.github/workflows/release.yml` : tests, APK, archives Linux et Windows, guide HTML,

@@ -787,4 +787,13 @@ ne relisait pas ses patterns.
   les APK auront une clé fixe.
 - **Laissé** : l'enchaînement de sa chanson (`song.txt`, PR #4 seulement), dont le format peut encore
   changer.
-- Pas de nouvelle version publiée.
+
+---
+
+## 2026-12-24 — Version 0.8.1
+
+> une fois update et release […]
+
+- Version **0.8.1** (versionCode 23), pour Android, Linux et Windows : la reprise des patterns de blgms, les
+  messages de nouveau visibles et les kits rangés dans un sous-dossier.
+- L'APK est signé par la CI avec la même clé que la 0.8.0 : il s'installe par-dessus, sans rien perdre.

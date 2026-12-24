@@ -5,10 +5,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
-## [Non publié]
+## [0.8.1] - 2026-12-24
 
-Les patterns faits avec l'appli de blgms sont repris à la mise à jour, et les messages de l'appli
-s'affichent enfin.
+Les messages de l'appli s'affichent enfin, et les patterns faits avec l'appli de blgms sont repris à la
+mise à jour.
 
 ### Ajouté
 
@@ -16,7 +16,8 @@ s'affichent enfin.
   préparation). Au premier lancement après une mise à jour par-dessus, ils s'ouvrent dans la chanson
   « Mes patterns », avec leur kit, leur tempo, leurs signatures et leurs noms. Son fichier est
   seulement lu, et une session déjà commencée n'est pas remplacée. Android n'accepte cette mise à jour
-  que si les deux APK sont signés avec la même clé : voir le § 1 du guide.
+  que si les deux APK sont signés avec la même clé, par exemple compilés sur le même ordinateur. Celui
+  des releases a sa propre clé : il ne s'installe pas par-dessus l'appli de blgms (§ 1 du guide).
 
 ### Corrigé
 
