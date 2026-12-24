@@ -743,3 +743,16 @@ l'a fusionné dans son `main`. Avec ton accord, ces changements sont intégrés 
   commit à part. `PhoneInsetsTest` simule ces bords sur PC et compare avec un écran plus petit.
 - Pas de nouvelle version publiée : la prochaine devra porter un numéro au-dessus de ceux de blgms
   (voir la feuille de route).
+
+---
+
+## 2026-12-24 — Version 0.8.0
+
+> oui, publie la 0.8.0
+
+- Version **0.8.0** (versionCode 22), pour Android, Linux et Windows : tout ce qui précède, depuis la
+  0.5.2.
+- Le numéro saute pour rester au-dessus de ceux de blgms : 0.5.5 (versionCode 18) dans son `main`, 0.7.0
+  (versionCode 21) dans sa PR blgms/hydrogenoid#4. Il ne redescendra donc pas si la PR #3 est fusionnée.
+- L'APK est signé par la CI avec la clé de la 0.5.2 : il s'installe par-dessus, sans rien perdre. Depuis
+  la 0.5.1 ou une version plus ancienne, la marche à suivre reste celle du § 1 du guide.

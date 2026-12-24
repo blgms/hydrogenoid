@@ -21,8 +21,8 @@ android {
         applicationId = "org.hydrogenoid.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.5.2"
+        versionCode = 22
+        versionName = "0.8.0"
 
         externalNativeBuild {
             cmake {

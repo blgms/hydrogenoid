@@ -5,10 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
-## [Non publié]
+## [0.8.0] - 2026-12-24
 
-Les changements de blgms jusqu'à sa version 0.5.5 sont intégrés. La refonte en faisait déjà
-l'essentiel ; ce qui manquait est repris ici.
+Zoom à deux doigts, sortie mono, plein écran en paysage et barre de navigation réparée sur téléphone.
+Les changements de blgms jusqu'à sa version 0.5.5 sont intégrés ; la refonte en faisait déjà
+l'essentiel, ce qui manquait est repris ici. Le numéro passe de 0.5.2 à 0.8.0 pour rester au-dessus de
+ceux de blgms (0.5.5, et 0.7.0 en préparation).
 
 ### Ajouté
 

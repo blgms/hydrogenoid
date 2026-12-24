@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.5.2-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.8.0-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -19,9 +19,10 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 Les mises à jour s'installent par-dessus : vos chansons sont conservées.
 
-**Exception : passer à la 0.5.2 depuis une version plus ancienne.** Elle est signée avec une nouvelle
-clé (la précédente a été perdue), et Android refuse de l'installer par-dessus. Il faut désinstaller
-l'ancienne, ce qui **efface ses chansons et ses kits**. Avant, dans l'ancienne version :
+**Exception : venir de la 0.5.1 ou d'une version plus ancienne.** Depuis la 0.5.2, l'appli est signée
+avec une nouvelle clé (la précédente a été perdue), et Android refuse de l'installer par-dessus. Il
+faut désinstaller l'ancienne, ce qui **efface ses chansons et ses kits**. Avant, dans l'ancienne
+version :
 
 1. pour chaque chanson à garder : l'ouvrir, puis menu ☰ › **Exporter le .h2song…** ;
 2. pour chaque kit importé ou modifié : onglet **Kit** › **Exporter** (les kits fournis et les kits en
@@ -37,7 +38,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.5.2-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.8.0-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -48,7 +49,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.5.2-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.8.0-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -314,8 +315,9 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.5.2
+## 12. Limites connues de la version 0.8.0
 
+- Zoom en pinçant : essayé avec des doigts simulés, pas encore sur un vrai téléphone.
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
   dans le journal).
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
