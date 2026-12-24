@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,7 +87,8 @@ fun App(controller: AppController, initialScreen: Screen = Screen.PATTERN, initi
             snackbarHost = { SnackbarHost(snackbar) },
             containerColor = H2Colors.window,
         ) { padding ->
-            BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            // Marges des barres et de l'encoche : déclarées prises, sinon les barres de navigation les ajoutent encore.
+            BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 val wide = maxWidth >= 840.dp
                 val landscape = maxWidth > maxHeight
                 val compact = maxWidth < 600.dp

@@ -737,5 +737,9 @@ l'a fusionné dans son `main`. Avec ton accord, ces changements sont intégrés 
   écrans du mixeur changent ; bouton Mono essayé dans la vraie fenêtre sous Linux. Le plein écran et
   la rotation pendant la lecture sont essayés dans l'émulateur de la CI, pas encore sur un vrai
   téléphone.
+- **Trouvé en regardant les captures de l'émulateur** : la barre de navigation était abîmée sur
+  téléphone, déjà dans la 0.5.2. `Scaffold` ajoutait la marge des barres et de l'encoche, puis
+  `NavigationBar` et `NavigationRail` l'ajoutaient encore. Corrigé (`consumeWindowInsets`) dans un
+  commit à part. `PhoneInsetsTest` simule ces bords sur PC et compare avec un écran plus petit.
 - Pas de nouvelle version publiée : la prochaine devra porter un numéro au-dessus de ceux de blgms
   (voir la feuille de route).

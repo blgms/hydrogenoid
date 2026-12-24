@@ -18,12 +18,18 @@ l'essentiel ; ce qui manquait est repris ici.
 - Android : **plein écran en paysage** sur téléphone. La barre d'état est masquée ; un glissement
   depuis le haut de l'écran la montre.
 
+### Corrigé
+
+- Android : **barre de navigation abîmée**. En portrait, le haut des icônes était rogné ; en paysage, à
+  côté de l'encoche, les noms des écrans étaient coupés en deux. La marge des barres du téléphone et
+  de l'encoche était comptée deux fois.
+
 ### Modifié
 
 - Fusion de `main` de blgms/hydrogenoid : son module `app/` reste remplacé par `androidApp/`, `core/`,
   `ui/` et `engine/`.
 - CI : l'émulateur Android tourne l'écran pendant la lecture et vérifie qu'elle continue.
-- Tests : 3 de plus (97 en tout). Sans « Mono », les exports sont identiques à l'octet près à ceux du
+- Tests : 5 de plus (99 en tout). Sans « Mono », les exports sont identiques à l'octet près à ceux du
   code de la 0.5.2.
 
 ## [0.5.2] - 2026-12-24
