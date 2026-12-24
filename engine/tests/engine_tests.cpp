@@ -320,6 +320,35 @@ static void testWavRoundTripAndRender(const std::string& dir) {
     }
 }
 
+// L'export travaille sur sa propre copie : la chanson que lit le fil audio n'est jamais réécrite. L'index des
+// notes, faussé ici exprès, serait recalculé sinon.
+static void testRenderLeavesTheLiveSongAlone(const std::string& dir) {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("kick", impulse()));
+    auto song = std::make_shared<Song>();
+    song->bpm = 120.0f;
+    SongPattern p;
+    p.length = 192;
+    p.notes.push_back(note(0, 0));
+    song->patterns.push_back(p);
+    SongColumn c;
+    c.patterns = {0};
+    song->columns = {c, c};
+    e.commitKit(kit);
+    e.commitSong(song);
+    render(e, 64);
+    song->patterns[0].firstNoteAtTick[100] = -7;
+    song->columns[1].startTick = 4242;
+    RenderOptions o;
+    o.path = dir + "/h2test_copie.wav";
+    o.mode = PlaybackMode::Pattern;
+    e.setPatternSelection({0}, true);
+    CHECK(e.renderToFile(o) == 0, "render while the song is in use");
+    CHECK(song->patterns[0].firstNoteAtTick[100] == -7 && song->columns[1].startTick == 4242, "the render rewrote the song of the audio thread");
+    std::remove(o.path.c_str());
+}
+
 // Sortie mono : la moyenne des deux côtés, à l'écoute comme dans le fichier exporté et ses pistes.
 static void testMonoOutput(const std::string& dir) {
     auto stereo = std::make_shared<Sample>();
@@ -474,6 +503,147 @@ static void testCountIn() {
     float rest = 0.0f;
     for (float v : y) rest = std::max(rest, std::fabs(v));
     CHECK(rest < 1e-6f && !e.transport().playing, "stop cancels the count-in (peak %f)", rest);
+
+    // Chanson modifiée pendant le décompte : les clics suivants sonnent toujours.
+    e.play(1);
+    auto z = render(e, 30000);
+    auto edited = std::make_shared<Song>();
+    edited->bpm = 120.0f;
+    edited->patterns.push_back(p);
+    e.commitSong(edited);
+    const auto z2 = render(e, 66000);
+    z.insert(z.end(), z2.begin(), z2.end());
+    for (int k = 0; k < 4; ++k) {
+        float peak = 0.0f;
+        for (int i = k * 24000; i < k * 24000 + 600; ++i) peak = std::max(peak, std::fabs(z[i]));
+        CHECK(peak > 0.05f, "count-in click %d after an edit (peak %f)", k, peak);
+    }
+}
+
+// Une mesure de 16 doubles croches jouée quatre fois. Tous les [every] blocs, la chanson est renvoyée telle
+// quelle au moteur (0 : jamais) : l'appli le fait à chaque note posée, annulation ou frappe enregistrée.
+static std::vector<int> hitsWhileEditing(float swing, float leadLag, float humanize, int every, PlaybackMode mode,
+                                         bool reselect = false) {
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("hat", impulse()));
+    Song song;
+    song.bpm = 120.0f;
+    song.swing = swing;
+    song.humanizeTime = humanize;
+    SongPattern p;
+    p.length = 192;
+    for (int t = 0; t < 192; t += 12) {
+        SongNote n = note(t, 0);
+        n.leadLag = leadLag;
+        p.notes.push_back(n);
+    }
+    song.patterns.push_back(p);
+    SongColumn column;
+    column.patterns = {0};
+    for (int k = 0; k < 6; ++k) song.columns.push_back(column);
+    e.commitKit(kit);
+    e.commitSong(std::make_shared<Song>(song));
+    e.setMaster(1.0f, false);
+    e.setMode(mode);
+    e.setPatternSelection({0}, true);
+    e.play();
+    std::vector<float> all;
+    const int block = 256;
+    // Fin : 6 ticks après le début de la 5e mesure, loin de toute note décalée.
+    for (int b = 0; b * block < 4 * 96000 + 3000; ++b) {
+        if (every > 0 && b % every == every - 1) {
+            e.commitSong(std::make_shared<Song>(song));
+            if (reselect) e.setPatternSelection({0}, true);   // annuler / rétablir le renvoient aussi
+        }
+        const auto x = render(e, block);
+        all.insert(all.end(), x.begin(), x.end());
+    }
+    return onsets(all);
+}
+
+// Modifier la chanson pendant la lecture ne perd ni ne double aucune note, même décalée de son tick.
+static void testEditsWhilePlaying() {
+    struct Case { const char* name; float swing, leadLag, humanize; };
+    const Case cases[] = {{"on the grid", 0.0f, 0.0f, 0.0f}, {"swing", 0.8f, 0.0f, 0.0f}, {"late", 0.0f, 0.8f, 0.0f},
+                          {"early", 0.0f, -0.8f, 0.0f}, {"swing and early", 1.0f, -0.5f, 0.0f}, {"humanized", 0.0f, 0.0f, 1.0f}};
+    for (const auto mode : {PlaybackMode::Pattern, PlaybackMode::Song}) {
+        for (const Case& c : cases) {
+            const auto expected = hitsWhileEditing(c.swing, c.leadLag, c.humanize, 0, mode);
+            CHECK(expected.size() == 65, "%s: %zu hits without any edit, expected 65", c.name, expected.size());
+            for (const int every : {1, 7, 97}) {
+                const auto hits = hitsWhileEditing(c.swing, c.leadLag, c.humanize, every, mode, every == 7);
+                int moved = 0;
+                for (size_t k = 0; k < std::min(hits.size(), expected.size()); ++k) moved = std::max(moved, std::abs(hits[k] - expected[k]));
+                CHECK(hits.size() == expected.size(), "%s, edited every %d blocks: %zu hits, expected %zu", c.name, every,
+                      hits.size(), expected.size());
+                // Décalage humain tiré au sort : seul le nombre de frappes est comparable.
+                if (c.humanize == 0.0f) CHECK(moved <= 1, "%s, edited every %d blocks: a hit moved by %d frames", c.name, every, moved);
+            }
+        }
+    }
+
+    // Ce qui est posé ou retiré juste devant la tête de lecture s'entend tout de suite.
+    Engine e(kRate);
+    auto kit = std::make_shared<Kit>();
+    kit->instruments.push_back(instrument("hat", impulse()));
+    auto pattern = [](std::initializer_list<int> ticks) {
+        SongPattern p;
+        p.length = 192;
+        for (int t : ticks) p.notes.push_back(note(t, 0));
+        return p;
+    };
+    setupPatternMode(e, kit, pattern({0, 48}), 120.0f);
+    e.play();
+    render(e, 28 * 500);   // au tick 28 ; la note du tick 30 serait déjà en file d'attente
+    auto edited = std::make_shared<Song>();
+    edited->bpm = 120.0f;
+    edited->patterns.push_back(pattern({0, 30, 48}));
+    e.commitSong(edited);
+    auto o = onsets(render(e, 16 * 500));
+    CHECK(o.size() == 1 && std::abs(o[0] - 2 * 500) <= 1, "note added 2 ticks ahead: %zu hits, first at %d", o.size(), o.empty() ? -1 : o[0]);
+    auto removed = std::make_shared<Song>();   // au tick 44 : la note du tick 48 est en file d'attente
+    removed->bpm = 120.0f;
+    removed->patterns.push_back(pattern({0, 30}));
+    e.commitSong(removed);
+    CHECK(onsets(render(e, 20 * 500)).empty(), "note removed 4 ticks ahead is still heard");
+}
+
+// Chanson en boucle, modifiée après plusieurs tours : la lecture reste où elle est, même si la longueur change.
+static void testEditedLoopKeepsItsPlace() {
+    auto song = [](int columns, float swing) {
+        auto s = std::make_shared<Song>();
+        s->bpm = 120.0f;
+        s->swing = swing;
+        SongPattern p;
+        p.length = 192;
+        for (int t = 0; t < 192; t += 12) p.notes.push_back(note(t, 0));
+        s->patterns.push_back(p);
+        SongColumn c;
+        c.patterns = {0};
+        for (int k = 0; k < columns; ++k) s->columns.push_back(c);
+        return s;
+    };
+    for (const int columns : {5, 3}) {   // une colonne ajoutée, une colonne retirée, dans la 3e colonne du 3e tour
+        Engine e(kRate);
+        auto kit = std::make_shared<Kit>();
+        kit->instruments.push_back(instrument("hat", impulse()));
+        e.commitKit(kit);
+        e.commitSong(song(4, 1.0f));
+        e.setMaster(1.0f, false);
+        e.setMode(PlaybackMode::Song);
+        e.setLoop(true);
+        e.play();
+        auto all = render(e, 96000 * 10 + 14 * 500);   // tick 14 de la mesure : la double croche du tick 12 attend encore son swing
+        e.commitSong(song(columns, 1.0f));
+        const auto after = render(e, 96000);
+        const TransportInfo t = e.transport();
+        CHECK(t.column == (columns == 5 ? 3 : 0) && std::fabs(t.tickInColumn - 14.0) < 0.01,
+              "%d columns: one bar later, column %d, tick %.2f", columns, t.column, t.tickInColumn);
+        all.insert(all.end(), after.begin(), after.end());
+        const auto hits = onsets(all);
+        CHECK(hits.size() == 16 * 11 + 1, "%d columns: %zu hits, expected %d", columns, hits.size(), 16 * 11 + 1);
+    }
 }
 
 // Automation de vélocité du mode chanson : mêmes cas que AutomationPathTest d'Hydrogen,
@@ -743,6 +913,49 @@ static void testMidiClockSync() {
     CHECK(!e.transport().playing, "MIDI Stop stops the transport");
 }
 
+// Position MIDI (0xF2) puis Continue, en mode pattern : la boucle repart au bon endroit. Elle restait muette
+// aussi longtemps que ce qui avait été joué avant.
+static void testMidiSongPosition() {
+    for (const int position : {0, 4, 16, 70}) {   // en doubles croches ; une mesure = 16
+        Engine e(kRate);
+        auto kit = std::make_shared<Kit>();
+        kit->instruments.push_back(instrument("kick", impulse()));
+        SongPattern p;
+        p.length = 192;
+        for (int t : {0, 48, 96, 144}) p.notes.push_back(note(t, 0));
+        setupPatternMode(e, kit, p, 120.0f);
+        MidiConfig cfg;
+        cfg.clockSync = true;
+        cfg.transportFollow = true;
+        e.setMidiConfig(cfg);
+        render(e, 64);
+        const double interval = 60.0e9 / (120.0 * 24.0);
+        auto clocks = [&](uint8_t start, int count) {
+            const long long t0 = nowNs() + 50'000'000LL;
+            e.midiMessage(start, 0, 0, t0 - 1000);
+            std::vector<float> all;
+            for (int k = 0; k < count; ++k) {
+                e.midiMessage(0xF8, 0, 0, t0 + static_cast<long long>(k * interval));
+                const auto block = render(e, 1000);
+                all.insert(all.end(), block.begin(), block.end());
+            }
+            return onsets(all);
+        };
+        CHECK(clocks(0xFA, 24 * 16).size() == 16, "four bars played before the jump");
+        e.midiMessage(0xFC, 0, 0, 0);
+        render(e, 64);
+        e.midiMessage(0xF2, position & 0x7F, position >> 7, 0);
+        render(e, 64);
+        const auto hits = clocks(0xFB, 24 * 4);
+        const int first = (48 - position * 12 % 48) % 48;   // ticks jusqu'à la noire suivante
+        CHECK(hits.size() == 4 && std::abs(hits[0] - first * 500) < 600, "resumed at 16th %d: %zu hits in a bar, first after %d frames (expected 4, %d)",
+              position, hits.size(), hits.empty() ? -1 : hits[0], first * 500);
+        const TransportInfo t = e.transport();
+        CHECK(std::fabs(std::fmod(t.tickInColumn - position * 12 + 192 * 8 + 96, 192.0) - 96.0) < 3.0, "resumed at 16th %d: one bar later at tick %.1f",
+              position, t.tickInColumn);
+    }
+}
+
 static void testMidiNoteTriggers() {
     Engine e(kRate);
     auto kit = std::make_shared<Kit>();
@@ -784,13 +997,17 @@ int main(int argc, char** argv) {
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
+    testRenderLeavesTheLiveSongAlone(dir);
     testMonoOutput(dir);
     testDiagnostics();
     testInt16Samples(dir);
     testNoDenormals();
     testCountIn();
+    testEditsWhilePlaying();
+    testEditedLoopKeepsItsPlace();
     testVelocityAutomation();
     testMidiClockSync();
+    testMidiSongPosition();
     testMidiNoteTriggers();
     if (argc > 2) testFlac(argv[2]);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

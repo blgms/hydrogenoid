@@ -148,6 +148,8 @@ private:
     };
     struct PendingNote {
         long long frame = 0;         // absolute transport frame
+        long long tick = -1;         // transport tick it is written on, -1 = none (count-in clicks)
+        float leadLag = 0.0f;        // as written: tells apart two notes of the same tick
         int instrument = 0;          // >= 0 kit instrument, -1 metronome accent, -2 metronome beat
         float velocity = 0.8f;
         float pan = 0.0f;
@@ -155,6 +157,13 @@ private:
         long long lengthFrames = -1;
         float probability = 1.0f;
         bool noteOff = false;
+    };
+    // A note that had its turn (played, or refused by its probability).
+    struct StartedNote {
+        long long tick = 0;
+        int instrument = 0;          // -1 = metronome
+        float leadLag = 0.0f;
+        bool matched = false;        // met again since the queue was restarted
     };
     struct SelectionChange {
         long long atTick = 0;
@@ -180,6 +189,11 @@ private:
     void queuePatternNotes(const SongPattern& pattern, int localTick, long long absTick,
                            long long baseFrame, float velocityFactor = 1.0f);
     void insertPending(const PendingNote& n);
+    void clearQueue();                   // the play position jumps
+    void restartQueue();                 // it does not: edited song, other patterns
+    void restartCycle(long long start);  // pattern mode
+    void rememberStarted(const PendingNote& n);
+    bool alreadyStarted(long long tick, int instrument, float leadLag);
     void startDueNotes(int frames);
     void startNote(const PendingNote& n, int offset);
     void startMetronome(bool accent, int offset);
@@ -260,6 +274,8 @@ private:
 
     PendingNote noteQueue_[kNoteQueueCapacity];
     int noteQueueSize_ = 0;
+    StartedNote started_[kStartedCapacity];   // the latest ones, see restartQueue()
+    int startedCount_ = 0;
 
     bool playing_ = false;
     long long queueLimit_ = -1;           // offline renders: do not queue ticks >= limit

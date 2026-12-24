@@ -476,7 +476,7 @@ void Engine::applySwaps() {
         const Kit* old = kit_;
         kit_ = k;
         for (auto& v : voices_) v.active = false;   // samples of the old kit go away
-        noteQueueSize_ = 0;
+        clearQueue();
         clickPlaying_ = nullptr;
         if (playing_) queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
         resetMixerFromKit();
@@ -505,10 +505,19 @@ void Engine::applySwaps() {
             cycleStart_ = transportCycleStart_;
         } else if (s->lengthTicks > 0 && !loop_ && tick_ >= s->lengthTicks) {
             tick_ = 0.0;
+            if (playing_) clearQueue();
+        } else if (loop_ && old->lengthTicks > 0 && s->lengthTicks != old->lengthTicks) {
+            // Loops already played count in tick_: with another length, the same tick would be
+            // somewhere else in the song. Start counting again from the current loop.
+            const long long played = static_cast<long long>(tick_) / old->lengthTicks * old->lengthTicks;
+            tick_ -= static_cast<double>(played);
+            clockCount_ -= played / 2;
+            for (int k = 0; k < noteQueueSize_; ++k) {
+                if (noteQueue_[k].tick >= 0) noteQueue_[k].tick -= played;
+            }
+            for (int k = 0; k < startedCount_; ++k) started_[k].tick -= played;
         }
-        // Re-queue from the transport position with the new notes.
-        noteQueueSize_ = 0;
-        if (playing_) queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+        if (playing_) restartQueue();   // with the new notes
         if (old != &emptySong_) garbage_.push(old);
     }
 }
@@ -561,7 +570,7 @@ void Engine::startCountIn(int bars) {
 void Engine::stopTransportInternal(bool rewind) {
     playing_ = false;
     countInFramesLeft_ = 0;
-    noteQueueSize_ = 0;
+    clearQueue();
     clockStartPending_ = false;
     clockContinuePending_ = false;
     if (rewind) {
@@ -590,7 +599,7 @@ void Engine::applyCommand(const Command& c) {
     case CommandType::Play:
         if (!playing_ && countInFramesLeft_ <= 0) {
             if (mode_ == PlaybackMode::Song && song_->lengthTicks <= 0) break;
-            noteQueueSize_ = 0;
+            clearQueue();
             if (c.i[0] > 0) {
                 startCountIn(c.i[0]);
             } else {
@@ -603,14 +612,12 @@ void Engine::applyCommand(const Command& c) {
         break;
     case CommandType::Locate: {
         const long long t = std::max(0LL, c.l);
-        noteQueueSize_ = 0;
+        clearQueue();
         if (mode_ == PlaybackMode::Song) {
             tick_ = static_cast<double>(song_->lengthTicks > 0 ? std::min(t, song_->lengthTicks - 1) : 0);
         } else {
-            tick_ = static_cast<double>(t % std::max(1, transportCycleLength_));
-            cycleStart_ = 0;
-            transportCycleStart_ = 0;
-            selectionChangeCount_ = 0;
+            tick_ = static_cast<double>(t % std::max(1, cycleLength_));
+            restartCycle(0);
         }
         queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
         break;
@@ -619,7 +626,7 @@ void Engine::applyCommand(const Command& c) {
         const auto m = static_cast<PlaybackMode>(c.i[0]);
         if (m != mode_) {
             mode_ = m;
-            noteQueueSize_ = 0;
+            clearQueue();
             tick_ = 0.0;
             queueTick_ = 0;
             cycleStart_ = 0;
@@ -651,10 +658,9 @@ void Engine::applyCommand(const Command& c) {
             selectionChangeCount_ = 0;
             if (playing_ && mode_ == PlaybackMode::Pattern) {
                 // Immediate switch: restart the queue from the transport position.
-                noteQueueSize_ = 0;
                 if (tick_ - transportCycleStart_ >= transportCycleLength_) transportCycleStart_ = static_cast<long long>(std::floor(tick_));
                 cycleStart_ = transportCycleStart_;
-                queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+                restartQueue();
             }
         } else {
             for (int k = 0; k < count; ++k) pendingSelection_[k] = c.i[k + 1];
@@ -813,7 +819,7 @@ void Engine::handleClock(long long timestampNs) {
         clockContinuePending_ = false;
         if (!(mode_ == PlaybackMode::Song && song_->lengthTicks <= 0)) {
             playing_ = true;
-            noteQueueSize_ = 0;
+            clearQueue();
             queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
         }
         return;
@@ -829,7 +835,7 @@ void Engine::handleClock(long long timestampNs) {
     const double error = expected - tick_;
     if (std::fabs(error) > 6.0) {
         tick_ = std::max(0.0, expected);
-        noteQueueSize_ = 0;
+        clearQueue();
         queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
     } else if (std::fabs(error) > 0.05) {
         tick_ += error * 0.1;
@@ -857,10 +863,12 @@ void Engine::handleMidi(const MidiEvent& e) {
         if (midiConfig_.transportFollow) {
             const long long beats = static_cast<long long>(e.d1) | (static_cast<long long>(e.d2) << 7);
             const long long t = beats * 12;   // MIDI beat = 16th note = 12 ticks
-            noteQueueSize_ = 0;
+            clearQueue();
             tick_ = static_cast<double>(t);
             queueTick_ = t;
             clockCount_ = beats * 6;
+            // Left where it was, a cycle that starts later kept the pattern silent until then.
+            restartCycle(t - t % std::max(1, cycleLength_));
         }
         return;
     }
@@ -966,6 +974,59 @@ void Engine::advanceTransport(int frames) {
     }
 }
 
+void Engine::clearQueue() {
+    noteQueueSize_ = 0;
+    startedCount_ = 0;
+}
+
+// Queues again what comes after the play position, from the song and patterns of now.
+//
+// Notes are queued ahead of time and swing, lead, lag and humanize move them around their tick, so
+// around the play position some are late (their tick is past, they have not played yet) and some
+// early (they have played, their tick is still to come). Emptying the queue lost the former and
+// played the latter twice, at each note entered, undone or recorded while playing.
+void Engine::restartQueue() {
+    queueTick_ = static_cast<long long>(std::ceil(tick_ - 1e-9));
+    int kept = 0;
+    for (int k = 0; k < noteQueueSize_; ++k) {
+        if (noteQueue_[k].tick < queueTick_) noteQueue_[kept++] = noteQueue_[k];
+    }
+    noteQueueSize_ = kept;
+    for (int k = 0; k < startedCount_; ++k) started_[k].matched = false;
+}
+
+// Pattern mode: the cycle of the patterns chosen last starts at this tick.
+void Engine::restartCycle(long long start) {
+    cycleStart_ = start;
+    transportCycleStart_ = start;
+    transportCycleLength_ = cycleLength_;
+    selectionChangeCount_ = 0;
+}
+
+void Engine::rememberStarted(const PendingNote& n) {
+    if (n.tick < 0) return;
+    if (startedCount_ == kStartedCapacity) {   // the oldest goes
+        for (int k = 1; k < startedCount_; ++k) started_[k - 1] = started_[k];
+        --startedCount_;
+    }
+    StartedNote& s = started_[startedCount_++];
+    s.tick = n.tick;
+    s.instrument = std::max(n.instrument, -1);
+    s.leadLag = n.leadLag;
+    s.matched = false;
+}
+
+// Each note that had its turn answers for one note only: two patterns may hold the same one.
+bool Engine::alreadyStarted(long long tick, int instrument, float leadLag) {
+    for (int k = 0; k < startedCount_; ++k) {
+        StartedNote& s = started_[k];
+        if (s.matched || s.tick != tick || s.instrument != instrument || s.leadLag != leadLag) continue;
+        s.matched = true;
+        return true;
+    }
+    return false;
+}
+
 void Engine::insertPending(const PendingNote& n) {
     if (noteQueueSize_ >= kNoteQueueCapacity) {
         statNotesDropped_.fetch_add(1, std::memory_order_relaxed);
@@ -991,6 +1052,7 @@ void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long 
     for (int k = begin; k < end; ++k) {
         const SongNote& sn = pattern.notes[k];
         if (sn.instrument < 0 || sn.instrument >= kitSize) continue;
+        if (alreadyStarted(absTick, sn.instrument, sn.leadLag)) continue;
         double delay = sn.leadLag * kLeadLagTicks * fpt;
         float velocity = sn.velocity;
         if (humanizeVelocity_ != 0.0f) velocity += humanizeVelocity_ * random_.gaussian(kHumanizeVelocitySD);
@@ -1003,6 +1065,8 @@ void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long 
 
         PendingNote n;
         n.frame = std::max(frame_, baseFrame + static_cast<long long>(std::llround(delay)));
+        n.tick = absTick;
+        n.leadLag = sn.leadLag;
         n.instrument = sn.instrument;
         // Hydrogen: humanized velocity clamped, then the song's velocity automation, clamped again.
         n.velocity = clampv(clampv(velocity, 0.0f, 1.0f) * velocityFactor, 0.0f, 1.0f);
@@ -1021,9 +1085,10 @@ void Engine::queuePatternNotes(const SongPattern& pattern, int local, long long 
 void Engine::queueNotesAtTick(long long absTick) {
     const long long baseFrame = frame_ + static_cast<long long>(std::llround(framesBetween(tick_, static_cast<double>(absTick))));
     auto queueClick = [&](bool accent) {
-        if (!metronomeOn_) return;
+        if (!metronomeOn_ || alreadyStarted(absTick, -1, 0.0f)) return;
         PendingNote n;
         n.frame = std::max(frame_, baseFrame);
+        n.tick = absTick;
         n.instrument = accent ? -1 : -2;
         insertPending(n);
     };
@@ -1222,8 +1287,17 @@ void Engine::startMetronome(bool accent, int offset) {
 void Engine::startDueNotes(int frames) {
     const long long end = frame_ + frames;
     int k = 0;
+    if (noteQueueSize_ > 0 && noteQueue_[0].frame < end) {
+        // Ticks well behind the play position will not be queued again.
+        int kept = 0;
+        for (int j = 0; j < startedCount_; ++j) {
+            if (static_cast<double>(started_[j].tick) >= tick_ - 8.0) started_[kept++] = started_[j];
+        }
+        startedCount_ = kept;
+    }
     while (k < noteQueueSize_ && noteQueue_[k].frame < end) {
         const PendingNote& n = noteQueue_[k];
+        rememberStarted(n);
         const int offset = static_cast<int>(std::max(0LL, n.frame - frame_));
         if (n.instrument < 0) {
             startMetronome(n.instrument == -1, offset);
@@ -1471,7 +1545,7 @@ int Engine::renderToFile(const RenderOptions& o) {
         if (i < sh.params.size()) ki.params = sh.params[i];
     }
     offline->commitKit(kitCopy);
-    offline->commitSong(song);
+    offline->commitSong(std::make_shared<Song>(*song));   // its own copy: committing rebuilds the note index
     offline->setMode(o.mode);
     offline->setLoop(o.mode == PlaybackMode::Song && o.loops > 1);
     offline->setPatternSelection(sh.selection, true);

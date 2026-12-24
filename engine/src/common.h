@@ -25,6 +25,7 @@ constexpr int kMaxLayers = 32;
 constexpr int kMaxVoices = 128;
 constexpr int kMaxBlock = 512;           // internal processing block (frames)
 constexpr int kNoteQueueCapacity = 8192;
+constexpr int kStartedCapacity = 512;
 
 // Hydrogen constants (AudioEngine.h, Note.cpp).
 constexpr float kLeadLagTicks = 5.0f;
