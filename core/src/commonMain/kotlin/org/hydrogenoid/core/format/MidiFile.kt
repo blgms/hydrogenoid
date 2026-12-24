@@ -287,6 +287,8 @@ object MidiSongConverter {
     private const val SMF_TPQN = 192   // comme Hydrogen (SMF.cpp)
     private const val DRUM_CHANNEL = 9
     private const val DEFAULT_NOTE_LENGTH = 12   // ticks Hydrogen
+    /** Au-delà, le fichier est abîmé : l'éditeur ne pourrait pas afficher la chanson. */
+    private const val MAX_BARS = 1500
 
     /**
      * Exporte la chanson (mode chanson : la séquence ; mode pattern : les
@@ -398,6 +400,7 @@ object MidiSongConverter {
         }
 
         val lastBar = notesByBar.keys.maxOrNull() ?: -1L
+        require(lastBar < MAX_BARS) { "plus de $MAX_BARS mesures" }
         val patterns = mutableListOf<Pattern>()
         val signatureToIndex = mutableMapOf<List<Note>, Int>()
         val sequence = mutableListOf<List<Int>>()
@@ -423,8 +426,8 @@ object MidiSongConverter {
 
         // Changements de tempo → marqueurs de la timeline (à la mesure).
         val markers = tempos.drop(1).map {
-            TempoMarker(column = (toTicks(it.tick) / barLength).toInt(), bpm = tempoToBpm(it.data))
-        }.distinctBy { it.column }
+            toTicks(it.tick) / barLength to tempoToBpm(it.data)
+        }.filter { (bar, _) -> bar <= lastBar }.distinctBy { (bar, _) -> bar }.map { (bar, bpm) -> TempoMarker(column = bar.toInt(), bpm = bpm) }
 
         val song = base.copy(
             bpm = firstBpm,

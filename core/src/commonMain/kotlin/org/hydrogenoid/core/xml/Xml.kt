@@ -302,15 +302,19 @@ object XmlWriter {
         sb.append("</").append(e.name).append(">\n")
     }
 
+    /** Interdits par XML 1.0, même échappés : Hydrogen (Qt) refuserait tout le fichier. */
+    private fun forbidden(c: Char) = (c < ' ' && c != '\t' && c != '\n' && c != '\r') || c == '\uFFFE' || c == '\uFFFF'
+
     fun escape(s: String, attribute: Boolean): String {
-        if (s.none { it == '&' || it == '<' || it == '>' || (attribute && it == '"') }) return s
+        if (s.none { it == '&' || it == '<' || it == '>' || (attribute && it == '"') || forbidden(it) }) return s
         val out = StringBuilder(s.length + 8)
         for (c in s) {
-            when (c) {
-                '&' -> out.append("&amp;")
-                '<' -> out.append("&lt;")
-                '>' -> out.append("&gt;")
-                '"' -> if (attribute) out.append("&quot;") else out.append(c)
+            when {
+                forbidden(c) -> {}
+                c == '&' -> out.append("&amp;")
+                c == '<' -> out.append("&lt;")
+                c == '>' -> out.append("&gt;")
+                c == '"' && attribute -> out.append("&quot;")
                 else -> out.append(c)
             }
         }

@@ -59,6 +59,9 @@ fun ratioPan(panL: Float, panR: Float): Float {
 /** Valeur unique → (pan_L, pan_R), comme Hydrogen 1.2 l'écrit pour la rétrocompatibilité. */
 fun panToLR(pan: Float): Pair<Float, Float> = if (pan >= 0f) (1f - pan) to 1f else 1f to (pan + 1f)
 
+/** Longueur d'un pattern lu, au plus : 64 mesures (Hydrogen en reste loin) ; au-delà, le fichier est abîmé. */
+private const val MAX_PATTERN_TICKS = 64 * TICKS_PER_BAR
+
 internal object InstrumentXml {
 
     fun parseLayer(e: XmlElement): Layer {
@@ -399,7 +402,7 @@ object PatternXml {
         val category = e.string("category").ifEmpty {
             e.child("tags")?.childrenNamed("tag")?.firstOrNull()?.text ?: ""
         }
-        val length = e.int("size", TICKS_PER_BAR).let { if (it <= 0) TICKS_PER_BAR else it }
+        val length = e.int("size", TICKS_PER_BAR).let { if (it <= 0) TICKS_PER_BAR else it.coerceAtMost(MAX_PATTERN_TICKS) }
         return Pattern(
             name = name,
             info = e.string("info"),
@@ -500,23 +503,26 @@ object H2SongFormat {
         val patterns = uniqueNames(
             root.child("patternList")?.childrenNamed("pattern")?.map { PatternXml.parse(it, typeToId) } ?: emptyList(),
         )
-        val nameToIndex = patterns.withIndex().associate { it.value.name to it.index }
+        val exact = patterns.withIndex().associate { it.value.name to it.index }
+        val trimmed = patterns.indices.reversed().associateBy { patterns[it].name.trim() }
+        // Nom exact d'abord : Hydrogen accepte « Couplet » et « Couplet  » dans la même chanson.
+        fun patternIndex(name: String): Int? = exact[name] ?: trimmed[name.trim()]
 
         val sequenceNode = root.child("patternSequence")
         val sequence: List<List<Int>> = when {
             sequenceNode == null -> emptyList()
             sequenceNode.childrenNamed("group").isNotEmpty() -> sequenceNode.childrenNamed("group").map { group ->
-                group.childrenNamed("patternID").mapNotNull { nameToIndex[it.text.trim()] }.distinct()
+                group.childrenNamed("patternID").mapNotNull { patternIndex(it.text) }.distinct()
             }
             else -> sequenceNode.childrenNamed("patternID").mapNotNull { id ->
                 // Ancien format : une colonne par patternID.
-                val name = id.text.trim().ifEmpty { id.children.firstOrNull()?.text?.trim() ?: "" }
-                nameToIndex[name]?.let { listOf(it) }
+                val name = id.text.ifBlank { id.children.firstOrNull()?.text ?: "" }
+                patternIndex(name)?.let { listOf(it) }
             }
         }
 
         val virtualPatterns = root.child("virtualPatternList")?.childrenNamed("pattern")?.associate { p ->
-            p.string("name") to p.childrenNamed("virtual").map { it.text.trim() }
+            p.string("name") to p.childrenNamed("virtual").map { v -> patternIndex(v.text)?.let { patterns[it].name } ?: v.text.trim() }
         }?.filterKeys { it.isNotEmpty() } ?: emptyMap()
 
         val tempoMarkers = root.child("BPMTimeLine")?.childrenNamed("newBPM")?.map {
