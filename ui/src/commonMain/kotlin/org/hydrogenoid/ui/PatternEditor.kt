@@ -279,8 +279,9 @@ private fun PatternGrid(controller: AppController, state: AppState, pattern: Pat
     val currentState by rememberUpdatedState(state)
     val currentPattern by rememberUpdatedState(pattern)
 
-    Canvas(
-        Modifier.size(width, height)
+    LargeCanvas(
+        width, height,
+        Modifier
             .pointerInput(dpPerTick) {
                 val pxPerTick = with(density) { dpPerTick.dp.toPx() }
                 val rowPx = with(density) { ROW_HEIGHT.toPx() }

@@ -52,7 +52,10 @@ private object NoPlatform : PlatformServices {
     override var isMobile = false   // vrai le temps des captures « téléphone » des Préférences
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun openKitFolder(onResult: (ImportSource?) -> Unit) = onResult(null)
-    override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) = onDone(null)
+    override fun saveDocument(
+        kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean,
+        onError: (String) -> Unit, onDone: (String?) -> Unit,
+    ) = onDone(null)
     override fun midiInputs(): List<MidiDeviceInfo> = listOf(MidiDeviceInfo("1", "DR-101 MIDI 1", "Swissonic"))
     override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
         receiver = onMessage
@@ -178,7 +181,7 @@ class ScreenshotTool {
             controller.setLayerEdit(
                 inst, 0, layers.lastIndex,
                 org.hydrogenoid.core.model.SampleEdit(
-                    startFrame = 0, loopFrame = 9000, endFrame = 22000, loops = 2, mode = "pingpong",
+                    isModified = true, startFrame = 0, loopFrame = 9000, endFrame = 22000, loops = 2, mode = "pingpong",
                     volumeEnvelope = listOf(0 to 0, 300 to 12, 841 to 91),
                 ),
             )

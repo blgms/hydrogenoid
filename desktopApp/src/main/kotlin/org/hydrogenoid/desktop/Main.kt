@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import kotlin.system.exitProcess
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,7 +94,7 @@ object DesktopPaths {
 
 fun main(args: Array<String>) {
     if (args.isNotEmpty() && args[0].startsWith("--")) {
-        kotlin.system.exitProcess(Cli.run(args))
+        exitProcess(Cli.run(args))
     }
     val log = startSessionLog()
     try {
@@ -130,34 +131,42 @@ fun main(args: Array<String>) {
     created = controller
     controller.start { System.nanoTime() / 1_000_000 }
 
-    application {
-        val state by controller.state.collectAsState()
-        val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
-        Window(
-            onCloseRequest = {
-                Log.i("app", "Fermeture de la fenêtre")
-                controller.dispose()
-                platform.stopWatching()
-                log.close()
-                exitApplication()
-            },
-            title = "Hydrogenoid — ${state.song.name}${if (state.modified) " *" else ""}",
-            state = windowState,
-            onKeyEvent = { e ->
-                if (e.type != KeyEventType.KeyDown) return@Window false
-                when {
-                    e.key == Key.Spacebar -> { controller.togglePlay(); true }
-                    e.isCtrlPressed && e.key == Key.Z -> { controller.undo(); true }
-                    e.isCtrlPressed && e.key == Key.Y -> { controller.redo(); true }
-                    e.isCtrlPressed && e.key == Key.S -> { controller.saveSong(); true }
-                    else -> false
-                }
-            },
-        ) {
-            platform.window = window
-            DisposableEffect(Unit) { onDispose { } }
-            App(controller)
+    try {
+        application {
+            val state by controller.state.collectAsState()
+            val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
+            Window(
+                onCloseRequest = {
+                    Log.i("app", "Fermeture de la fenêtre")
+                    controller.dispose()
+                    log.close()
+                    // Sans détruire la fenêtre d'abord (exitApplication) : sous Linux, une erreur X reçue pour
+                    // elle pendant l'arrêt de Java le bloquait parfois, programme invisible jamais terminé.
+                    exitProcess(0)
+                },
+                title = "Hydrogenoid — ${state.song.name}${if (state.modified) " *" else ""}",
+                state = windowState,
+                onKeyEvent = { e ->
+                    if (e.type != KeyEventType.KeyDown) return@Window false
+                    when {
+                        e.key == Key.Spacebar -> { controller.togglePlay(); true }
+                        e.isCtrlPressed && e.key == Key.Z -> { controller.undo(); true }
+                        e.isCtrlPressed && e.key == Key.Y -> { controller.redo(); true }
+                        e.isCtrlPressed && e.key == Key.S -> { controller.saveSong(); true }
+                        else -> false
+                    }
+                },
+            ) {
+                platform.window = window
+                DisposableEffect(Unit) { onDispose { } }
+                App(controller)
+            }
         }
+    } catch (e: Throwable) {
+        // Pas d'écran, erreur à l'affichage : ne pas rester en mémoire sans fenêtre.
+        Log.e("app", "L'interface s'est arrêtée", e)
+        controller.dispose()
+        exitProcess(1)
     }
 }
 

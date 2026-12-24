@@ -7,6 +7,8 @@ import org.hydrogenoid.core.engine.MidiSettings
 /**
  * Réglages de l'appli (hors chanson) ↔ fichier de réglages (clé = valeur). Sans état : la
  * lecture complète un [AppState], l'écriture part de l'état courant et garde les clés inconnues.
+ * Les clés « session.* » (chanson à reprendre) sont écrites par [AppController], avec la sauvegarde
+ * automatique qu'elles décrivent.
  */
 object SettingsCodec {
 
@@ -63,7 +65,6 @@ object SettingsCodec {
         values["export.metronome"] = st.exportSettings.includeMetronome.toString()
         values["ui.resolution"] = st.resolution.name
         values["metronome.on"] = st.metronomeOn.toString()
-        values["session.songPath"] = st.songPath ?: ""
         values["midi.auto"] = st.midiAutoConnect.toString()
         values["midi.deviceName"] = midiDeviceName
         values.remove("midi.device")   // ancienne clé (identifiant instable)

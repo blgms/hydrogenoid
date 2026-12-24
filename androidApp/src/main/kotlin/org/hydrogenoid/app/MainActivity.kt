@@ -176,8 +176,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        Session.platform?.detach()
-        if (isFinishing) {
+        val current = Session.platform?.detach(this) == true
+        if (isFinishing && current) {
             Log.i("app", "Fermeture de l'appli par l'utilisateur")
             Session.release()
         }

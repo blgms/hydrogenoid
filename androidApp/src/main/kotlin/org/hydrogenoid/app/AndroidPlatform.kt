@@ -30,6 +30,8 @@ import org.hydrogenoid.core.io.FolderSource
 import org.hydrogenoid.core.io.StreamSource
 import org.hydrogenoid.core.log.Log
 import java.io.File
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Services Android : sélecteurs de documents (SAF, aucune permission de
@@ -72,8 +74,14 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         }
     }
 
-    fun detach() {
-        activity = null
+    /**
+     * Fin de [activity]. Faux si une autre l'a déjà remplacée : quand l'appli est rouverte aussitôt
+     * après avoir été quittée, la nouvelle activité est créée avant la destruction de l'ancienne.
+     */
+    fun detach(activity: ComponentActivity): Boolean {
+        if (this.activity !== activity) return false
+        this.activity = null
+        return true
     }
 
     private fun displayName(uri: Uri): String {
@@ -102,7 +110,10 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         launcher.launch(null)
     }
 
-    override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) {
+    override fun saveDocument(
+        kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean,
+        onError: (String) -> Unit, onDone: (String?) -> Unit,
+    ) {
         val launcher = createLaunchers[kind] ?: return onDone(null)
         pendingCreate = { uri ->
             if (uri == null) {
@@ -110,18 +121,27 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
             } else {
                 scope.launch {
                     val temp = File(context.cacheDir, "export-${System.currentTimeMillis()}-$suggestedName")
-                    val ok = runCatching { produce(temp.absolutePath) }.getOrDefault(false)
-                    val copied = ok && withContext(Dispatchers.IO) {
-                        runCatching {
-                            context.contentResolver.openOutputStream(uri, "wt")?.use { out -> temp.inputStream().use { it.copyTo(out) } } != null
-                        }.getOrDefault(false)
+                    val ok = try {
+                        produce(temp.absolutePath).also { if (it) copyTo(uri, temp) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("export", "Copie de l'export impossible : $uri", e)
+                        onError(e.message ?: e.toString())
+                        false
+                    } finally {
+                        temp.delete()
                     }
-                    temp.delete()
-                    onDone(if (copied) displayName(uri) else null)
+                    onDone(if (ok) displayName(uri) else null)
                 }
             }
         }
         launcher.launch(suggestedName)
+    }
+
+    private suspend fun copyTo(uri: Uri, file: File) = withContext(Dispatchers.IO) {
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("emplacement inaccessible")
+        out.use { file.inputStream().use { input -> input.copyTo(it) } }
     }
 
     /** Copie récursive d'un dossier choisi (URI d'arborescence, tolérante aux fournisseurs atypiques). */
@@ -161,6 +181,8 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
     private val midiManager: MidiManager? = context.getSystemService(Context.MIDI_SERVICE) as? MidiManager
     private val openDevices = mutableListOf<MidiDevice>()
     private val openPorts = mutableListOf<MidiOutputPort>()
+    /** Change à chaque ouverture ou fermeture : Android ouvre un périphérique en différé. */
+    private var openRequest = 0
 
     @Suppress("DEPRECATION")
     private fun allDevices(): List<AndroidMidiInfo> = midiManager?.devices?.toList() ?: emptyList()
@@ -198,9 +220,14 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
     override fun openMidiInput(id: String, onMessage: (Int, Int, Int, Long) -> Unit): Boolean {
         val manager = midiManager ?: return false.also { Log.w("midi", "MIDI non disponible sur cet appareil") }
         val info = allDevices().firstOrNull { it.id.toString() == id } ?: return false
+        val request = ++openRequest
         manager.openDevice(info, { device ->
             if (device == null) {
                 Log.e("midi", "Android n'a pas pu ouvrir le périphérique MIDI n°$id (débranché ou occupé par une autre appli ?)")
+                return@openDevice
+            }
+            if (request != openRequest) {   // déconnecté pendant l'ouverture
+                bestEffort { device.close() }
                 return@openDevice
             }
             synchronized(openDevices) { openDevices += device }
@@ -222,6 +249,7 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
     }
 
     override fun closeMidiInputs() {
+        openRequest++
         synchronized(openDevices) {
             openPorts.forEach { bestEffort { it.close() } }
             openPorts.clear()
@@ -235,7 +263,7 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
     /** Signale l'arrivée et le départ des périphériques (branchement USB de la DR-101). */
     override fun watchMidiDevices(onChange: () -> Unit) {
         val manager = midiManager ?: return
-        deviceCallback?.let { manager.unregisterDeviceCallback(it) }
+        stopWatchingMidiDevices()
         val callback = object : MidiManager.DeviceCallback() {
             override fun onDeviceAdded(device: AndroidMidiInfo?) {
                 Log.i("midi", "Périphérique MIDI branché : n°${device?.id} ${device?.properties?.getString(AndroidMidiInfo.PROPERTY_NAME) ?: ""}")
@@ -249,6 +277,11 @@ class AndroidPlatform(private val context: Context) : PlatformServices {
         @Suppress("DEPRECATION")
         manager.registerDeviceCallback(callback, mainHandler)
         deviceCallback = callback
+    }
+
+    override fun stopWatchingMidiDevices() {
+        deviceCallback?.let { midiManager?.unregisterDeviceCallback(it) }
+        deviceCallback = null
     }
 
     private var askedNotifications = false

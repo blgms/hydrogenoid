@@ -18,14 +18,17 @@ import org.hydrogenoid.core.app.PadAction
 import org.hydrogenoid.core.app.PlatformServices
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.ExportFormat
+import org.hydrogenoid.core.engine.LoadReport
 import org.hydrogenoid.core.engine.NativeAudioEngine
 import org.hydrogenoid.core.engine.NativeLibrary
+import org.hydrogenoid.core.engine.TransportState
 import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.format.MidiSongConverter
 import org.hydrogenoid.core.io.FileKitRepository
 import org.hydrogenoid.core.io.FileStorage
 import org.hydrogenoid.core.io.HttpOnlineKitService
 import org.hydrogenoid.core.io.LocalFileSource
+import org.hydrogenoid.core.model.Instrument
 import org.hydrogenoid.core.model.PlaybackMode
 import java.io.File
 import java.net.InetSocketAddress
@@ -46,7 +49,7 @@ import kotlin.test.assertTrue
  * Plate-forme de test : les « sauvegardes » vont dans un dossier temporaire ;
  * une DR-101 simulée peut être branchée, débranchée et jouée.
  */
-private class TestPlatform(private val dir: File) : PlatformServices {
+internal class TestPlatform(private val dir: File) : PlatformServices {
     val saved = mutableListOf<String>()
     var devices = listOf<MidiDeviceInfo>()
     private var receiver: ((Int, Int, Int, Long) -> Unit)? = null
@@ -55,9 +58,16 @@ private class TestPlatform(private val dir: File) : PlatformServices {
     override val isMobile = false
     override fun openDocument(kind: DocumentKind, onResult: (ImportSource?) -> Unit) = onResult(null)
     override fun openKitFolder(onResult: (ImportSource?) -> Unit) = onResult(null)
-    override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) {
+    /** Échec de la mise en place finale (disque plein…). */
+    var placeError: String? = null
+    override fun saveDocument(
+        kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean,
+        onError: (String) -> Unit, onDone: (String?) -> Unit,
+    ) {
         val path = File(dir, suggestedName).absolutePath
-        val ok = runBlocking { produce(path) }
+        val written = runBlocking { produce(path) }
+        if (written) placeError?.let(onError)
+        val ok = written && placeError == null
         if (ok) saved += path
         onDone(if (ok) path else null)
     }
@@ -69,6 +79,10 @@ private class TestPlatform(private val dir: File) : PlatformServices {
     }
     override fun closeMidiInputs() {
         receiver = null
+    }
+    val watching: Boolean get() = onDevicesChanged != null
+    override fun stopWatchingMidiDevices() {
+        onDevicesChanged = null
     }
     override fun watchMidiDevices(onChange: () -> Unit) {
         onDevicesChanged = onChange
@@ -87,7 +101,7 @@ private class TestPlatform(private val dir: File) : PlatformServices {
 }
 
 /** Moteur natif sans sortie audio ; garde la trace des notes jouées et des démarrages. */
-private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine by inner {
+internal class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine by inner {
     val triggers: MutableList<Pair<Int, Float>> = Collections.synchronizedList(mutableListOf())
     @Volatile var playCalls = 0
     override fun trigger(index: Int, velocity: Float) {
@@ -113,6 +127,23 @@ private class OfflineEngine(private val inner: NativeAudioEngine) : AudioEngine 
     override fun start(): Boolean {
         outputCalls += "start"
         return true
+    }
+    /** Derniers patterns demandés au moteur (mode pattern). */
+    @Volatile var selection: List<Int> = emptyList()
+    override fun setPatternSelection(patterns: List<Int>, immediate: Boolean) {
+        selection = patterns
+        inner.setPatternSelection(patterns, immediate)
+    }
+    /** Lecture simulée (le moteur hors ligne ne tourne pas). */
+    @Volatile var playing: TransportState? = null
+    override fun transport(): TransportState = playing ?: inner.transport()
+    /** Appelé au début de chaque chargement d'échantillons (pour en ralentir un). */
+    @Volatile var beforeLoad: () -> Unit = {}
+    /** Instruments arrivés au moteur, dans l'ordre. */
+    val loads: MutableList<List<Instrument>> = Collections.synchronizedList(mutableListOf())
+    override fun loadInstruments(instruments: List<Instrument>, resolve: (Instrument, Int, Int) -> String?): LoadReport {
+        beforeLoad()
+        return inner.loadInstruments(instruments, resolve).also { loads += instruments }
     }
 }
 

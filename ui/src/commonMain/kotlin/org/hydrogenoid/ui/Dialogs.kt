@@ -48,7 +48,7 @@ fun TextInputDialog(title: String, initial: String, onDismiss: () -> Unit, onCon
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.keepSpacebar()) },
         confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
@@ -144,7 +144,9 @@ fun ColumnMenuDialog(
 @Composable
 fun OpenSongDialog(controller: AppController, onDismiss: () -> Unit) {
     var songs by remember { mutableStateOf(controller.listSongs()) }
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
     val guard = LocalReplaceGuard.current
+    fun nameOf(path: String) = path.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".h2song")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ouvrir une chanson") },
@@ -163,23 +165,34 @@ fun OpenSongDialog(controller: AppController, onDismiss: () -> Unit) {
                 Text("Chansons de l'application", fontSize = 12.sp, color = H2Colors.textDim)
                 if (songs.isEmpty()) Text("Aucune chanson enregistrée pour l'instant.", fontSize = 13.sp)
                 for (path in songs) {
-                    val name = path.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".h2song")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            ClickableRow(name) {
+                            ClickableRow(nameOf(path)) {
                                 guard { controller.openSongFile(path) }
                                 onDismiss()
                             }
                         }
-                        IconButton2(H2Icons.Delete, "Supprimer", {
-                            controller.deleteSongFile(path)
-                            songs = songs - path
-                        }, size = 34.dp)
+                        IconButton2(H2Icons.Delete, "Supprimer", { confirmDelete = path }, size = 34.dp)
                     }
                 }
             }
         },
     )
+    confirmDelete?.let { path ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Supprimer « ${nameOf(path)} » ?") },
+            text = { Text("La chanson sera effacée définitivement.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    controller.deleteSongFile(path)
+                    songs = songs - path
+                    confirmDelete = null
+                }) { Text("Supprimer", color = H2Colors.red) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Annuler") } },
+        )
+    }
 }
 
 @Composable
@@ -224,7 +237,8 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
                 }
                 LabeledSlider("Traîne après la fin", settings.tailSeconds, { settings = settings.copy(tailSeconds = (it * 2).roundToInt() / 2f) }, 0f..10f, { if (it == 0f) "aucune (coupe nette)" else "$it s" })
                 LabeledSwitch("Inclure le métronome", settings.includeMetronome, { settings = settings.copy(includeMetronome = it) })
-                LabeledSwitch("Aussi une piste par instrument", stems, { stems = it })
+                // Sur le téléphone, le fichier passe par un dossier privé : les pistes y resteraient invisibles.
+                if (!controller.platform.isMobile) LabeledSwitch("Aussi une piste par instrument", stems, { stems = it })
                 Text("Nom proposé : $shortName.wav (8 caractères au plus, lisible par le DP-008EX).", fontSize = 12.sp)
                 if (settings.sampleRate != 44100) {
                     Text("À 48 kHz, le DP-008EX ne verra pas ce fichier à l'import : il n'importe que du 44,1 kHz.", fontSize = 12.sp, color = H2Colors.red)
@@ -259,10 +273,10 @@ fun SongInfoDialog(controller: AppController, state: AppState, onDismiss: () -> 
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Titre") }, singleLine = true)
-                OutlinedTextField(author, { author = it }, label = { Text("Auteur") }, singleLine = true)
-                OutlinedTextField(license, { license = it }, label = { Text("Licence") }, singleLine = true)
-                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 3)
+                OutlinedTextField(name, { name = it }, Modifier.keepSpacebar(), label = { Text("Titre") }, singleLine = true)
+                OutlinedTextField(author, { author = it }, Modifier.keepSpacebar(), label = { Text("Auteur") }, singleLine = true)
+                OutlinedTextField(license, { license = it }, Modifier.keepSpacebar(), label = { Text("Licence") }, singleLine = true)
+                OutlinedTextField(notes, { notes = it }, Modifier.keepSpacebar(), label = { Text("Notes") }, minLines = 3)
                 Text("Fichier : ${state.songPath ?: "non enregistré"}", fontSize = 11.sp, color = H2Colors.textDim)
             }
         },

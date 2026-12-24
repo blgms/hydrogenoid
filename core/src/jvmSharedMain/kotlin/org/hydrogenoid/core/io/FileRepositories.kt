@@ -50,8 +50,9 @@ class FileKitRepository(
     override fun list(): List<KitInfo> {
         val result = mutableListOf<KitInfo>()
         val seen = mutableSetOf<String>()
+        deleteLeftovers(userKitsDir, IMPORT_PREFIX)
         fun scan(root: File, readOnly: Boolean, bundled: Boolean) {
-            val dirs = root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name.lowercase() } ?: return
+            val dirs = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith(IMPORT_PREFIX) }?.sortedBy { it.name.lowercase() } ?: return
             for (dir in dirs) {
                 val xml = File(dir, DRUMKIT_XML)
                 if (!xml.isFile) continue
@@ -79,12 +80,13 @@ class FileKitRepository(
     @Synchronized
     override fun findByName(name: String): KitInfo? {
         val kits = cache ?: list()
-        return kits.firstOrNull { it.name == name } ?: kits.firstOrNull { it.name.equals(name, ignoreCase = true) }
+        val wanted = name.trim()   // comme les noms lus dans les kits
+        return kits.firstOrNull { it.name == wanted } ?: kits.firstOrNull { it.name.equals(wanted, ignoreCase = true) }
     }
 
     @Synchronized
     override fun install(source: ImportSource): KitInfo {
-        val staging = File(userKitsDir, ".import-${System.currentTimeMillis()}")
+        val staging = File(userKitsDir, "$IMPORT_PREFIX${System.currentTimeMillis()}")
         try {
             staging.mkdirs()
             when (source) {
@@ -180,6 +182,7 @@ class FileKitRepository(
 
     companion object {
         const val DRUMKIT_XML = "drumkit.xml"
+        private const val IMPORT_PREFIX = ".import-"
 
         fun safeName(name: String): String = org.hydrogenoid.core.app.SafeNames.fileName(name, "kit")
 
@@ -191,6 +194,18 @@ class FileKitRepository(
                 .lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("p, li") }
                 .joinToString("\n")
         }
+    }
+}
+
+/**
+ * Efface de [parent] les dossiers « [prefix]<heure en ms> » laissés par un import ou un téléchargement
+ * interrompu (appli fermée par le système). Ceux de la dernière journée peuvent être en cours.
+ */
+internal fun deleteLeftovers(parent: File, prefix: String) {
+    val limit = System.currentTimeMillis() - 24 * 3600 * 1000L
+    parent.listFiles { f -> f.isDirectory && f.name.startsWith(prefix) }?.forEach { dir ->
+        val started = dir.name.removePrefix(prefix).toLongOrNull()
+        if (started != null && started < limit) dir.deleteRecursively()
     }
 }
 
@@ -215,6 +230,7 @@ class FileStorage(private val root: File, cacheDir: File? = null) : Storage {
 
     override fun join(dir: String, name: String): String = File(dir, name).absolutePath
     override fun fileName(path: String): String = File(path).name
+    override fun parent(path: String): String = File(path).absoluteFile.parent ?: exportsDir
 
     override fun loadSettings(): Map<String, String> {
         if (!settingsFile.isFile) return emptyMap()
@@ -228,6 +244,8 @@ class FileStorage(private val root: File, cacheDir: File? = null) : Storage {
         values.forEach { (k, v) -> p.setProperty(k, v) }
         atomicWrite(settingsFile) { f -> f.writer(Charsets.UTF_8).use { p.store(it, "Hydrogenoid") } }
     }
+
+    override fun <T> exclusive(block: () -> T): T = synchronized(settingsFile) { block() }
 
     /**
      * Écrit dans un fichier temporaire unique puis le renomme : jamais de fichier à moitié écrit.

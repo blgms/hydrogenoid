@@ -52,8 +52,12 @@ interface Storage {
     fun list(dir: String, extensions: Set<String>): List<String>
     fun join(dir: String, name: String): String
     fun fileName(path: String): String
+    /** Dossier qui contient [path]. */
+    fun parent(path: String): String
     fun loadSettings(): Map<String, String>
     fun saveSettings(values: Map<String, String>)
+    /** [block] sans qu'un autre [exclusive] s'exécute en même temps (session et réglages, écrits par plusieurs fils). */
+    fun <T> exclusive(block: () -> T): T
 }
 
 enum class DocumentKind(val extension: String, val mime: String, val label: String) {
@@ -96,9 +100,16 @@ interface PlatformServices {
     /**
      * Enregistre un document : [produce] écrit le contenu dans le fichier local
      * fourni ; la plate-forme le place ensuite à l'endroit choisi par l'utilisateur.
-     * [onDone] reçoit l'emplacement final lisible (null si annulé ou en échec).
+     * [onDone] reçoit l'emplacement final lisible (null si annulé ou en échec). [onError] reçoit la
+     * raison d'un échec de la plate-forme (disque plein, dossier protégé…) ; [produce] signale les siens.
      */
-    fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (localPath: String) -> Boolean, onDone: (String?) -> Unit)
+    fun saveDocument(
+        kind: DocumentKind,
+        suggestedName: String,
+        produce: suspend (localPath: String) -> Boolean,
+        onError: (String) -> Unit,
+        onDone: (String?) -> Unit,
+    )
 
     /** Liste des entrées MIDI disponibles (pads DR-101 en USB, etc.). */
     fun midiInputs(): List<MidiDeviceInfo>
@@ -111,6 +122,8 @@ interface PlatformServices {
      * débranchée) ; [onChange] est appelé sur le fil de l'interface.
      */
     fun watchMidiDevices(onChange: () -> Unit) {}
+    /** Fin de [watchMidiDevices] (fermeture de l'appli). */
+    fun stopWatchingMidiDevices() {}
 
     /** Garde l'écran allumé pendant la lecture (Android). */
     fun keepScreenOn(on: Boolean) {}

@@ -1,6 +1,7 @@
 package org.hydrogenoid.desktop
 
 import org.hydrogenoid.core.HydrogenoidVersion
+import org.hydrogenoid.core.app.SongEdits
 import org.hydrogenoid.core.engine.ExportFormat
 import org.hydrogenoid.core.engine.NativeAudioEngine
 import org.hydrogenoid.core.engine.NativeBridge
@@ -76,7 +77,7 @@ object Cli {
         NativeLibrary.ensureLoaded { DesktopPaths.loadNativeLibrary() }
         val engine = NativeAudioEngine(rate)
         try {
-            val report = engine.loadInstruments(song.instruments) { inst, ci, li ->
+            val report = engine.loadInstruments(SongEdits.instrumentsForEngine(song)) { inst, ci, li ->
                 repo.resolveSample(inst, inst.components[ci].layers[li], songPath)
             }
             if (report.missingSamples.isNotEmpty()) {

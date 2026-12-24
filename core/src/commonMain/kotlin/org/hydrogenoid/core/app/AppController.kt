@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.hydrogenoid.core.bestEffort
 import org.hydrogenoid.core.engine.AudioEngine
 import org.hydrogenoid.core.engine.AudioInfo
 import org.hydrogenoid.core.model.SampleEdit
@@ -38,7 +41,6 @@ import org.hydrogenoid.core.model.ReverbSettings
 import org.hydrogenoid.core.model.Song
 import org.hydrogenoid.core.model.TICKS_PER_BAR
 import kotlin.concurrent.Volatile
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -64,6 +66,8 @@ enum class BusyKind { LOADING, EXPORT, DOWNLOAD }
 
 data class AppState(
     val song: Song = Song(),
+    /** Change à chaque chanson chargée ; 0 : la session précédente n'est pas encore reprise. */
+    val songSerial: Int = 0,
     val songPath: String? = null,
     val modified: Boolean = false,
     val selectedPattern: Int = 0,
@@ -145,8 +149,8 @@ class AppController(
     /** Patterns et chansons en ligne (par défaut : le même service que les kits). */
     private val onlineLibraryService: OnlineLibraryService? = onlineKitService as? OnlineLibraryService,
 ) {
-    /** Écritures des réglages une par une, dans l'ordre. */
-    private val settingsIo = io.limitedParallelism(1)
+    /** Écritures (réglages, session, chanson) une par une, dans l'ordre. */
+    private val writes = io.limitedParallelism(1)
 
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -161,6 +165,7 @@ class AppController(
 
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
+    private var startJob: Job? = null
     private var pollJob: Job? = null
     private var autosaveJob: Job? = null
     private var pendingSongSync: Job? = null
@@ -192,7 +197,7 @@ class AppController(
     private var clockWasRunning = false
     private var lastStats: EngineStats? = null
     private var lastCpuWarningMs = -60_000L
-    private var rememberedMidiName: String = ""
+    @Volatile private var rememberedMidiName: String = ""   // lu par le fil des écritures
 
     val song: Song get() = _state.value.song
 
@@ -202,6 +207,7 @@ class AppController(
     fun start(nowMs: () -> Long) {
         clock = nowMs
         val settings = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
+        savedSession = settings.filterKeys { it.startsWith("session.") }
         applySettings(settings)
         engine.setInterpolation(_state.value.interpolation)
         // Réglages de la sortie appliqués avant son ouverture.
@@ -228,7 +234,7 @@ class AppController(
                 "${if (st.logVerbose) " ; journal détaillé" else ""}",
         )
 
-        scope.launch {
+        startJob = scope.launch {
             val kitList = withContext(io) { kits.list() }
             _state.update { it.copy(kits = kitList) }
             Log.i("kit", "Kits disponibles (${kitList.size}) : ${kitList.joinToString { it.name }}")
@@ -240,7 +246,7 @@ class AppController(
                 setSong(SongEdits.newSong(kit), path = null, modified = false)
             } else {
                 Log.i("fichier", "Session reprise : « ${restored.first.name} » (${restored.second ?: "non enregistrée"}${if (restored.third) ", modifiée" else ""})")
-                setSong(restored.first, restored.second, restored.third)
+                setSong(restored.first, restored.second, restored.third, restored = true)
             }
             platform.watchMidiDevices { refreshMidiInputs() }
             refreshMidiInputs()
@@ -268,11 +274,24 @@ class AppController(
         }
     }
 
+    /** Ferme l'appli : au retour, la session est écrite et le moteur libéré, même pendant un export ou un chargement. */
     fun dispose() {
+        if (disposed) return
+        disposed = true
+        startJob?.cancel()
         pollJob?.cancel()
+        autosaveJob?.cancel()
+        pendingSongSync?.cancel()
         platform.playbackChanged(false)
-        autosaveNow()
+        platform.stopWatchingMidiDevices()
         platform.closeMidiInputs()
+        online.cancelDownload()
+        engine.cancelRender()
+        // Sur ce fil, et en dernier : les écritures encore en attente ne doivent plus rien changer.
+        storage.exclusive {
+            writeSession()
+            sessionClosed = true
+        }
         engine.stop()
         drainEngineLog()
         checkEngineStats()
@@ -356,17 +375,16 @@ class AppController(
 
     // ================================================================= chanson / sync
 
-    /** Change à chaque chanson chargée (nouvelle, ouverte) ; fil principal seulement. */
-    private var songGeneration = 0
-
-    private suspend fun setSong(song: Song, path: String?, modified: Boolean) {
-        songGeneration++
+    /** Remplace la chanson. [restored] : session précédente, déjà sur le disque. */
+    private suspend fun setSong(song: Song, path: String?, modified: Boolean, restored: Boolean = false) {
+        val serial = _state.value.songSerial + 1
+        if (restored) storage.exclusive { savedSerial = serial }
         undoStack.clear()
         redoStack.clear()
-        val selected = 0
+        takeOpen = false
         _state.update {
             it.copy(
-                song = song, songPath = path, modified = modified, selectedPattern = selected,
+                song = song, songSerial = serial, songPath = path, modified = modified, selectedPattern = 0,
                 selectedInstrument = 0, stackedPatterns = emptySet(), canUndo = false, canRedo = false,
             )
         }
@@ -376,24 +394,37 @@ class AppController(
         reloadInstruments()
         syncSong()
         syncPlayback()
+        if (!restored) saveSession()
     }
 
     private fun formatBpmLog(bpm: Float) = ((bpm * 100).roundToInt() / 100f).toString()
 
-    /** Recharge les échantillons (changement de kit ou d'instruments). */
+    private val loading = Mutex()
+    private var loadRequests = 0
+    private var loadsServed = 0
+    /** Noms d'instruments connus du moteur (il nomme d'après eux les pistes séparées). */
+    private var loadedNames: List<String> = emptyList()
+
+    /**
+     * Recharge les échantillons (changement de kit ou d'instruments). Un chargement à la fois, avec
+     * les instruments du moment : un gros kit encore en lecture n'arrive jamais après le suivant.
+     */
     private suspend fun reloadInstruments() {
+        val request = ++loadRequests
+        loading.withLock {
+            if (loadsServed >= request) return   // servie par un chargement commencé après elle
+            loadsServed = loadRequests
+            loadInstruments()
+        }
+    }
+
+    private suspend fun loadInstruments() {
         val s = song
         val path = _state.value.songPath
         _state.update { it.copy(busy = "Chargement des échantillons…", busyKind = BusyKind.LOADING) }
-        // Volume des composants du kit (componentList d'Hydrogen) appliqué au gain des composants.
-        val forEngine = s.instruments.map { inst ->
-            inst.copy(components = inst.components.map { c ->
-                c.copy(gain = c.gain * (s.components.firstOrNull { it.id == c.componentId }?.volume ?: 1f))
-            })
-        }
         val report = withContext(io) {
             runCatching {
-                engine.loadInstruments(forEngine) { inst, ci, li ->
+                engine.loadInstruments(SongEdits.instrumentsForEngine(s)) { inst, ci, li ->
                     inst.components.getOrNull(ci)?.layers?.getOrNull(li)?.let { kits.resolveSample(inst, it, path) }
                 }
             }
@@ -401,6 +432,7 @@ class AppController(
         _state.update { it.copy(busy = null, busyKind = null) }
         drainEngineLog()
         report.onSuccess { r ->
+            loadedNames = s.instruments.map { it.name }
             _state.update { it.copy(missingSamples = r.missingSamples) }
             Log.i("kit", "Échantillons chargés : ${r.loadedLayers} couches, ${r.missingSamples.size} manquantes")
             if (r.missingSamples.isNotEmpty()) {
@@ -418,7 +450,8 @@ class AppController(
             Log.e("kit", "Erreur de chargement des échantillons", it)
             message("Erreur de chargement des échantillons : ${it.message}")
         }
-        syncMixer()
+        // Réglages changés pendant le chargement (ou tous, si le moteur a gardé l'ancien kit).
+        syncInstruments(known = if (report.isSuccess) s.instruments else emptyList())
     }
 
     private fun syncSong() {
@@ -427,9 +460,17 @@ class AppController(
         engine.loadSong(song)
     }
 
-    private fun syncMixer() {
+    /** Envoie au moteur les réglages des instruments, sauf ceux de [known], qu'il a déjà. */
+    private fun syncInstruments(known: List<Instrument>) {
         val s = song
-        s.instruments.forEachIndexed { i, inst -> engine.setMix(i, inst.volume, inst.pan, inst.isMuted, inst.isSoloed) }
+        s.instruments.forEachIndexed { i, inst ->
+            val old = known.getOrNull(i)
+            if (inst === old) return@forEachIndexed
+            engine.setMix(i, inst.volume, inst.pan, inst.isMuted, inst.isSoloed)
+            engine.setInstrumentParams(i, inst)
+            if (inst.compressor != old?.compressor) engine.setCompressor(i, inst.compressor)
+            if (inst.reverb != old?.reverb) engine.setReverb(i, inst.reverb)
+        }
         engine.setMaster(s.volume, s.masterLimiter)
     }
 
@@ -463,24 +504,33 @@ class AppController(
         val before = _state.value
         val after = transform(before.song)
         if (after == before.song) return
-        val now = clock()
         val last = undoStack.lastOrNull()
-        if (key == null || last == null || last.key != key || now - last.time > 1500) {
-            undoStack.addLast(Snapshot(before.song, before.selectedPattern, key, now))
-            if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
-        }
+        if (key == null || last == null || last.key != key || clock() - last.time > 1500) pushUndo(before, key)
         redoStack.clear()
+        takeOpen = false
         _state.update {
             it.copy(
-                song = after, modified = true, canUndo = undoStack.isNotEmpty(), canRedo = false,
-                selectedPattern = it.selectedPattern.coerceIn(0, (after.patterns.size - 1).coerceAtLeast(0)),
+                song = after, modified = true, canUndo = true, canRedo = false,
+                // La sélection suit ses patterns : déplacer ou supprimer une ligne n'en change pas le choix.
+                selectedPattern = SongEdits.followPattern(before.song, after, it.selectedPattern)
+                    ?: it.selectedPattern.coerceIn(0, (after.patterns.size - 1).coerceAtLeast(0)),
+                stackedPatterns = followStacked(before.song, after, it.stackedPatterns),
                 selectedInstrument = it.selectedInstrument.coerceIn(0, (after.instruments.size - 1).coerceAtLeast(0)),
             )
         }
         if (syncEngine) syncSong()
+        if (playingSelection() != playingSelection(before)) syncSelection(immediate = true)
         if (after.instruments !== before.song.instruments) rebuildMidiRouting()
         scheduleAutosave()
     }
+
+    private fun pushUndo(before: AppState, key: String?) {
+        undoStack.addLast(Snapshot(before.song, before.selectedPattern, key, clock()))
+        if (undoStack.size > MAX_UNDO) undoStack.removeFirst()
+    }
+
+    private fun followStacked(before: Song, after: Song, stacked: Set<Int>): Set<Int> =
+        stacked.mapNotNull { SongEdits.followPattern(before, after, it) }.toSet()
 
     fun undo() = restoreFrom(undoStack, redoStack)
 
@@ -490,14 +540,16 @@ class AppController(
         val snap = from.removeLastOrNull() ?: return
         val cur = _state.value
         to.addLast(Snapshot(cur.song, cur.selectedPattern, null, clock()))
-        val instrumentsChanged = cur.song.instruments.map { it.components } != snap.song.instruments.map { it.components }
+        takeOpen = false
         _state.update {
             it.copy(
                 song = snap.song, selectedPattern = snap.selectedPattern.coerceIn(0, (snap.song.patterns.size - 1).coerceAtLeast(0)),
+                stackedPatterns = followStacked(cur.song, snap.song, it.stackedPatterns),
+                selectedInstrument = it.selectedInstrument.coerceIn(0, (snap.song.instruments.size - 1).coerceAtLeast(0)),
                 modified = true, canUndo = undoStack.isNotEmpty(), canRedo = redoStack.isNotEmpty(),
             )
         }
-        if (instrumentsChanged) scope.launch { reloadInstruments() } else syncMixer()
+        if (SongEdits.samplesDiffer(cur.song, snap.song)) scope.launch { reloadInstruments() } else syncInstruments(known = cur.song.instruments)
         rebuildMidiRouting()
         syncSong()
         syncPlayback()
@@ -538,6 +590,7 @@ class AppController(
     }
 
     fun setBpm(bpm: Float) {
+        if (!bpm.isFinite()) return   // « NaN » tapé dans le champ
         val v = (bpm * 100f).roundToInt() / 100f
         edit(key = "bpm", syncEngine = false) { it.copy(bpm = v.coerceIn(20f, 400f)) }
         engine.setBpm(song.bpm)
@@ -694,14 +747,9 @@ class AppController(
             return
         }
         edit { SongEdits.deletePattern(it, index) }
-        _state.update { st -> st.copy(stackedPatterns = st.stackedPatterns.filter { it != index }.map { if (it > index) it - 1 else it }.toSet()) }
-        selectPattern(_state.value.selectedPattern.coerceAtMost(song.patterns.size - 1))
     }
 
-    fun movePattern(from: Int, to: Int) {
-        edit { SongEdits.movePattern(it, from, to) }
-        if (_state.value.selectedPattern == from) _state.update { it.copy(selectedPattern = to) }
-    }
+    fun movePattern(from: Int, to: Int) = edit { SongEdits.movePattern(it, from, to) }
 
     // ============================================================================ chanson
 
@@ -715,7 +763,9 @@ class AppController(
 
     fun duplicateColumn(at: Int) = edit { SongEdits.duplicateColumn(it, at) }
 
-    fun setTempoMarker(column: Int, bpm: Float?) = edit { SongEdits.setTempoMarker(it, column, bpm) }
+    fun setTempoMarker(column: Int, bpm: Float?) {
+        if (bpm == null || bpm.isFinite()) edit { SongEdits.setTempoMarker(it, column, bpm) }
+    }
 
     fun setTimelineActive(active: Boolean) = edit { it.copy(isTimelineActivated = active) }
 
@@ -772,22 +822,29 @@ class AppController(
     }
 
     /**
-     * Réglages de l'éditeur d'échantillons d'une couche (null ou défauts : aucun), comme dans
-     * Hydrogen ; annulable, échantillons rechargés.
+     * Réglages de l'éditeur d'échantillons d'une couche (null : aucun), comme dans Hydrogen ;
+     * annulable, échantillons rechargés. [listen] : fait entendre la couche une fois chargée.
      */
-    fun setLayerEdit(instrument: Int, component: Int, layer: Int, edit: SampleEdit?) {
-        val clean = edit?.takeIf { it.copy(isModified = false) != SampleEdit() }?.copy(isModified = true)
+    fun setLayerEdit(instrument: Int, component: Int, layer: Int, edit: SampleEdit?, listen: Boolean = false) {
+        val before = song
         edit(key = "layer-edit:$instrument:$component:$layer", syncEngine = false) { s ->
             SongEdits.updateInstrument(s, instrument) { inst ->
                 inst.copy(components = inst.components.mapIndexed { ci, c ->
-                    if (ci != component) c else c.copy(layers = c.layers.mapIndexed { li, l -> if (li != layer) l else l.copy(sampleEdit = clean) })
+                    if (ci != component) c else c.copy(layers = c.layers.mapIndexed { li, l -> if (li != layer) l else l.copy(sampleEdit = edit) })
                 })
             }
         }
+        if (song === before) {
+            if (listen) previewLayer(instrument, component, layer)
+            return
+        }
         val name = song.instruments.getOrNull(instrument)?.name ?: "?"
-        Log.i("kit", if (clean == null) "« $name » : réglages d'échantillon retirés" else
-            "« $name » : échantillon édité (${clean.mode}, ${clean.startFrame}–${clean.endFrame}, boucle ${clean.loopFrame} ×${clean.loops}, enveloppes ${clean.volumeEnvelope.size}/${clean.panEnvelope.size})")
-        scope.launch { reloadInstruments() }
+        Log.i("kit", if (edit == null) "« $name » : réglages d'échantillon retirés" else
+            "« $name » : échantillon édité (${edit.mode}, ${edit.startFrame}–${edit.endFrame}, boucle ${edit.loopFrame} ×${edit.loops}, enveloppes ${edit.volumeEnvelope.size}/${edit.panEnvelope.size})")
+        scope.launch {
+            reloadInstruments()
+            if (listen) previewLayer(instrument, component, layer)
+        }
     }
 
     /** Fait entendre une couche : l'instrument joué à une vélocité au milieu de la plage de la couche. */
@@ -816,18 +873,14 @@ class AppController(
 
     // ================================================================ jeu en direct, enregistrement
 
+    /** Vrai après la première note d'une prise : les suivantes font partie de la même étape d'annulation. */
+    private var takeOpen = false
+
     fun toggleRecording() {
         val on = !_state.value.recording
         Log.i("transport", if (on) "Enregistrement en direct activé" else "Enregistrement en direct arrêté")
-        if (on) {
-            // Une seule étape d'annulation pour toute la prise.
-            val st = _state.value
-            undoStack.addLast(Snapshot(st.song, st.selectedPattern, "record", clock()))
-            redoStack.clear()
-            _state.update { it.copy(recording = true, canUndo = true, canRedo = false) }
-        } else {
-            _state.update { it.copy(recording = false) }
-        }
+        takeOpen = false
+        _state.update { it.copy(recording = on) }
     }
 
     /** Frappe sur un pad de l'application. */
@@ -854,8 +907,12 @@ class AppController(
         val position = LiveRecording.position(raw, pattern.length, step)
         val note = Note(position = position, instrumentId = inst.id, velocity = velocity.coerceIn(0.05f, 1f))
         val updated = SongEdits.putNote(pattern, note)
+        if (updated == pattern) return
         val newSong = SongEdits.replacePattern(st.song, patternIndex, updated)
-        _state.update { it.copy(song = newSong, modified = true) }
+        if (!takeOpen) pushUndo(st, key = null)
+        takeOpen = true
+        redoStack.clear()
+        _state.update { it.copy(song = newSong, modified = true, canUndo = true, canRedo = false) }
         // Note quantifiée en avant de la tête de lecture : on attend qu'elle soit
         // dépassée avant de recharger, sinon le séquenceur la rejouerait aussitôt.
         val ahead = position - (raw % pattern.length)
@@ -1132,6 +1189,7 @@ class AppController(
      * automatiquement la DR-101 si besoin.
      */
     fun refreshMidiInputs() {
+        if (disposed) return
         val inputs = runCatching { platform.midiInputs() }.getOrElse {
             Log.w("midi", "Liste des entrées MIDI illisible", it)
             emptyList()
@@ -1362,19 +1420,36 @@ class AppController(
         }
     }
 
-    fun exportKit(kit: KitInfo) {
-        platform.saveDocument(DocumentKind.KIT, "${safeFileName(kit.name)}.h2drumkit", produce = { path ->
-            withContext(io) { runCatching { kits.exportH2Drumkit(kit, path) }.isSuccess }
-        }) { dest -> if (dest != null) message("Kit exporté : $dest") }
-    }
+    fun exportKit(kit: KitInfo) =
+        saveAs(DocumentKind.KIT, "${safeFileName(kit.name)}.h2drumkit", "Kit exporté") { path -> kits.exportH2Drumkit(kit, path) }
 
     // ============================================================================ fichiers
+
+    /** Enregistre à l'endroit choisi par l'utilisateur ce que [write] écrit (hors du fil de l'interface). */
+    private fun saveAs(kind: DocumentKind, name: String, done: String, write: (path: String) -> Unit) {
+        platform.saveDocument(
+            kind, name,
+            produce = { path ->
+                withContext(io) { runCatching { write(path) } }
+                    .onFailure { exportFailed(it.message ?: it::class.simpleName.orEmpty()) }
+                    .isSuccess
+            },
+            onError = ::exportFailed,
+        ) { dest -> if (dest != null) message("$done : $dest") }
+    }
+
+    private fun exportFailed(reason: String) {
+        Log.e("export", "Export impossible : $reason")
+        message("Export impossible : $reason")
+    }
 
     fun newSong() {
         scope.launch {
             val kitName = song.instruments.firstOrNull()?.drumkitName ?: DEFAULT_KIT
-            val info = kits.findByName(kitName) ?: _state.value.kits.firstOrNull()
-            val kit = info?.let { k -> withContext(io) { runCatching { kits.load(k.directory) }.getOrNull() } }
+            val kit = withContext(io) {
+                val info = kits.findByName(kitName) ?: _state.value.kits.firstOrNull()
+                info?.let { runCatching { kits.load(it.directory) }.getOrNull() }
+            }
             setSong(SongEdits.newSong(kit), path = null, modified = false)
         }
     }
@@ -1446,17 +1521,16 @@ class AppController(
     fun saveSong(onSaved: (() -> Unit)? = null) {
         val st = _state.value
         val path = st.songPath ?: freeSongPath(safeFileName(st.song.name))
-        val generation = songGeneration
         scope.launch {
-            val ok = withContext(io) { runCatching { storage.writeText(path, songXml(st.song)) } }
+            val ok = withContext(writes) { runCatching { storage.writeText(path, songXml(st.song)) } }
             ok.onSuccess {
                 // Autre chanson chargée pendant l'écriture : son chemin et son état ne sont pas touchés.
-                if (generation == songGeneration) {
+                if (st.songSerial == _state.value.songSerial) {
                     _state.update { it.copy(songPath = path, modified = it.song !== st.song) }
                 }
+                saveSession()
                 Log.i("fichier", "Chanson enregistrée : $path")
                 message("Chanson enregistrée : ${storage.fileName(path)}")
-                saveSettings()
                 onSaved?.invoke()
             }.onFailure {
                 Log.e("fichier", "Échec de l'enregistrement de $path", it)
@@ -1468,9 +1542,7 @@ class AppController(
     /** Exporte le .h2song vers un emplacement choisi (pour Hydrogen sur PC, partage…). */
     fun exportSong() {
         val s = song
-        platform.saveDocument(DocumentKind.SONG, safeFileName(s.name) + ".h2song", produce = { path ->
-            withContext(io) { runCatching { storage.writeText(path, songXml(s)) }.isSuccess }
-        }) { dest -> if (dest != null) message("Chanson exportée : $dest") }
+        saveAs(DocumentKind.SONG, safeFileName(s.name) + ".h2song", "Chanson exportée") { path -> storage.writeText(path, songXml(s)) }
     }
 
     fun importMidi(source: ImportSource) {
@@ -1479,8 +1551,15 @@ class AppController(
             result.onFailure { Log.w("fichier", "Fichier MIDI « ${source.displayName} » illisible", it) }
             result.onSuccess { r ->
                 Log.i("fichier", "MIDI importé de « ${source.displayName} » : ${r.importedNotes} notes, ${r.song.patterns.size} patterns, notes sans instrument : ${r.unmappedNotes.sorted()}")
+                if (r.importedNotes == 0) {
+                    message(
+                        "« ${source.displayName} » : " + if (r.unmappedNotes.isEmpty()) "aucune note dans ce fichier MIDI."
+                        else "aucune note ne correspond aux instruments du kit (notes MIDI ${r.unmappedNotes.sorted().joinToString()}).",
+                    )
+                    return@onSuccess
+                }
                 edit { r.song.copy(name = if (song.patterns.all { it.notes.isEmpty() }) source.displayName.substringBeforeLast('.') else song.name) }
-                _state.update { it.copy(selectedPattern = 0) }
+                _state.update { it.copy(selectedPattern = 0, stackedPatterns = emptySet()) }
                 syncPlayback()
                 val extra = if (r.unmappedNotes.isNotEmpty()) " — ${r.skippedNotes} note(s) sans instrument (notes MIDI ${r.unmappedNotes.sorted().joinToString()})" else ""
                 message("MIDI importé : ${r.importedNotes} notes, ${r.song.patterns.size} patterns, ${r.song.sequence.size} mesures$extra")
@@ -1493,11 +1572,9 @@ class AppController(
         val mode = s.mode
         val selection = playingSelection()
         val loops = _state.value.exportSettings.loops
-        platform.saveDocument(DocumentKind.MIDI, safeFileName(s.name) + ".mid", produce = { path ->
-            withContext(io) {
-                runCatching { storage.writeBytes(path, MidiSongConverter.export(s, multiTrack, mode, selection, loops)) }.isSuccess
-            }
-        }) { dest -> if (dest != null) message("MIDI exporté : $dest") }
+        saveAs(DocumentKind.MIDI, safeFileName(s.name) + ".mid", "MIDI exporté") { path ->
+            storage.writeBytes(path, MidiSongConverter.export(s, multiTrack, mode, selection, loops))
+        }
     }
 
     fun importPattern(source: ImportSource) {
@@ -1529,9 +1606,9 @@ class AppController(
         val p = _state.value.pattern ?: return
         val s = song
         val file = PatternFile(s.instruments.firstOrNull()?.drumkitName ?: "", s.author, s.license, p)
-        platform.saveDocument(DocumentKind.PATTERN, safeFileName(p.name) + ".h2pattern", produce = { path ->
-            withContext(io) { runCatching { storage.writeText(path, H2PatternFormat.write(file)) }.isSuccess }
-        }) { dest -> if (dest != null) message("Pattern exporté : $dest") }
+        saveAs(DocumentKind.PATTERN, safeFileName(p.name) + ".h2pattern", "Pattern exporté") { path ->
+            storage.writeText(path, H2PatternFormat.write(file))
+        }
     }
 
     fun setExportSettings(settings: ExportSettings) {
@@ -1542,7 +1619,8 @@ class AppController(
     /**
      * Rendu audio de la chanson (mode chanson) ou du pattern (mode pattern) en WAV
      * stéréo, prêt à copier sur l'enregistreur multipiste. [stems] : une piste par
-     * instrument en plus (dans un dossier à côté du fichier, ou dossier temporaire).
+     * instrument en plus, dans un dossier à côté du fichier (PC seulement : ailleurs, le
+     * fichier passe par un dossier temporaire).
      */
     fun exportAudio(settings: ExportSettings = _state.value.exportSettings, stems: Boolean = false) {
         val s = song
@@ -1551,13 +1629,18 @@ class AppController(
             message("La séquence est vide : rien à exporter en mode chanson.")
             return
         }
-        val base = safeFileName(s.name)
         // Nom court (8 caractères) : l'import de piste du DP-008EX n'accepte que ceux-là.
         val shortName = RecorderNames.shortName(s.name)
+        var stemsDir = ""
         platform.saveDocument(DocumentKind.WAV, "$shortName.wav", produce = { path ->
-            val stemsDir = if (stems) {
-                storage.join(path.substringBeforeLast('/', storage.exportsDir), "${base}_pistes").also { storage.mkdirs(it) }
-            } else ""
+            var newStemsDir = false
+            if (stems) {
+                stemsDir = storage.join(storage.parent(path), "${safeFileName(s.name)}_pistes")
+                newStemsDir = !storage.exists(stemsDir)
+                storage.mkdirs(stemsDir)
+                // Instrument renommé depuis le chargement : le moteur donne ses noms aux pistes.
+                if (loadedNames != s.instruments.map { it.name }) reloadInstruments()
+            }
             Log.i(
                 "export",
                 "Export WAV : ${settings.sampleRate} Hz, ${settings.format.bits} bits, ${if (mode == PlaybackMode.SONG) "chanson (${s.sequence.size} colonnes)" else "pattern"}, " +
@@ -1570,25 +1653,37 @@ class AppController(
                     delay(100)
                 }
             }
-            val rc = withContext(io) {
-                engine.render(
-                    RenderRequest(
-                        path = path, sampleRate = settings.sampleRate, format = settings.format, mode = mode,
-                        loops = settings.loops, tailSeconds = settings.tailSeconds,
-                        includeMetronome = settings.includeMetronome, stemsDirectory = stemsDir,
-                    ),
-                )
+            val rc = try {
+                withContext(io) {
+                    engine.render(
+                        RenderRequest(
+                            path = path, sampleRate = settings.sampleRate, format = settings.format, mode = mode,
+                            loops = settings.loops, tailSeconds = settings.tailSeconds,
+                            includeMetronome = settings.includeMetronome, stemsDirectory = stemsDir,
+                        ),
+                    )
+                }
+            } finally {
+                progressJob.cancel()
+                _state.update { it.copy(busy = null, progress = null, busyKind = null) }
             }
-            progressJob.cancel()
-            _state.update { it.copy(busy = null, progress = null, busyKind = null) }
             drainEngineLog()
-            if (rc != 0 && rc != -2) {
-                Log.e("export", "Échec de l'export audio (code $rc)")
-                message("Échec de l'export audio (code $rc).")
-            }
-            if (stems && rc == 0) message("Pistes séparées écrites dans : $stemsDir")
+            // Pistes incomplètes : rien à garder, sauf un dossier qui existait déjà.
+            if (rc != 0 && newStemsDir) withContext(io) { storage.delete(stemsDir) }
+            if (rc != 0 && rc != AudioEngine.RENDER_CANCELLED) exportFailed(renderError(rc))
             rc == 0
-        }) { dest -> if (dest != null) message("Export audio terminé : $dest") }
+        }, onError = ::exportFailed) { dest ->
+            if (dest != null) message("Export audio terminé : $dest" + if (stems) " ; pistes séparées dans : $stemsDir" else "")
+        }
+    }
+
+    private fun renderError(code: Int): String = when (code) {
+        -1 -> "aucun instrument chargé"
+        -3 -> "rien à jouer"
+        -4 -> "le fichier ne peut pas être créé"
+        -5 -> "une piste séparée ne peut pas être créée"
+        -6 -> "erreur d'écriture (disque plein ?)"
+        else -> "code $code"
     }
 
     /** Annule l'opération longue en cours (export audio ou téléchargement d'un kit). */
@@ -1637,9 +1732,7 @@ class AppController(
     fun exportLogs() {
         val store = logStore ?: return
         val stamp = store.currentFile?.substringAfterLast('/')?.substringAfterLast('\\')?.removePrefix("session-")?.removeSuffix(".log") ?: "session"
-        platform.saveDocument(DocumentKind.LOG, "hydrogenoid-journal-$stamp.txt", produce = { path ->
-            withContext(io) { runCatching { store.exportTo(path, 10) }.onFailure { Log.w("app", "Export du journal impossible", it) }.isSuccess }
-        }) { dest -> if (dest != null) message("Journal exporté : $dest") }
+        saveAs(DocumentKind.LOG, "hydrogenoid-journal-$stamp.txt", "Journal exporté") { path -> store.exportTo(path, 10) }
     }
 
     // ======================================================== sélecteurs de fichiers
@@ -1656,8 +1749,14 @@ class AppController(
 
     fun deleteSongFile(path: String) {
         scope.launch {
-            withContext(io) { storage.delete(path) }
-            if (_state.value.songPath == path) _state.update { it.copy(songPath = null, modified = true) }
+            val gone = withContext(io) { storage.delete(path) || !storage.exists(path) }
+            if (!gone) {
+                Log.w("fichier", "Suppression impossible : $path")
+                message("« ${storage.fileName(path)} » ne peut pas être supprimée.")
+            } else if (_state.value.songPath == path) {
+                _state.update { it.copy(songPath = null, modified = true) }
+                saveSession()
+            }
         }
     }
 
@@ -1670,45 +1769,74 @@ class AppController(
         engine.setMidiSettings(_state.value.midiSettings)
     }
 
-    private fun saveSettings(extra: Map<String, String> = emptyMap()) {
-        val previous = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
-        val values = SettingsCodec.encode(_state.value, rememberedMidiName, previous) + extra
-        // Écritures dans l'ordre des changements : la dernière valeur gagne toujours.
-        scope.launch(settingsIo) {
-            runCatching { storage.saveSettings(values) }.onFailure { Log.w("app", "Réglages non enregistrés", it) }
-        }
+    // Session sur le disque : la chanson ouverte (« session.songPath »), si elle a des changements non
+    // enregistrés (« session.modified »), et la sauvegarde automatique qui les contient. L'appli peut
+    // être arrêtée n'importe quand : à chaque instant, les trois décrivent la même chanson.
+    // Champs lus et changés seulement dans storage.exclusive.
+    private var savedSession: Map<String, String> = emptyMap()
+    private var savedSerial = 0
+    private var sessionClosed = false
+    private var autosaveWarned = false
+    private var disposed = false
+
+    /** Écrit hors du fil de l'interface, d'après l'état du moment de l'écriture. */
+    private fun writeLater(write: () -> Unit) {
+        scope.launch(writes) { storage.exclusive { if (!sessionClosed) write() } }
     }
 
+    private fun saveSettings() = writeLater { writeSettings(_state.value, savedSession) }
+
+    private fun saveSession() = writeLater { writeSession() }
+
+    private fun session(st: AppState, modified: Boolean) =
+        mapOf("session.songPath" to st.songPath.orEmpty(), "session.modified" to modified.toString())
+
+    private fun writeSettings(st: AppState, session: Map<String, String>): Boolean {
+        val previous = runCatching { storage.loadSettings() }.getOrDefault(emptyMap())
+        return runCatching { storage.saveSettings(SettingsCodec.encode(st, rememberedMidiName, previous) + session) }
+            .onSuccess { savedSession = session }
+            .onFailure { Log.w("app", "Réglages non enregistrés", it) }
+            .isSuccess
+    }
+
+    private fun writeSession() {
+        val st = _state.value
+        if (st.songSerial == 0) {   // session précédente pas encore reprise : rien ne doit l'écraser
+            writeSettings(st, savedSession)
+            return
+        }
+        if (st.songSerial != savedSerial) {
+            // Autre chanson : son fichier d'abord, sinon l'ancienne sauvegarde automatique (ou la
+            // nouvelle) reviendrait sous le nom de l'autre.
+            if (!writeSettings(st, session(st, modified = false))) return
+            savedSerial = st.songSerial
+        }
+        // Le contenu avant l'indication qu'il faut le reprendre.
+        if ((st.modified || st.songPath == null) && !writeAutosave(st)) return
+        writeSettings(st, session(st, st.modified))
+    }
+
+    private var firstUnsaved = 0L
+
+    /** Sauvegarde automatique après 2,5 s de calme, ou 10 s après la première modification si elles s'enchaînent. */
     private fun scheduleAutosave() {
+        val now = clock()
+        if (autosaveJob?.isActive != true) firstUnsaved = now
         autosaveJob?.cancel()
         autosaveJob = scope.launch {
-            delay(2500)
-            // Écriture hors du fil de l'interface (pas d'à-coup pendant qu'on édite).
-            val st = _state.value
-            withContext(io) { writeAutosave(st) }
-            saveSettings(extra = mapOf("session.modified" to st.modified.toString()))
+            delay((firstUnsaved + 10_000 - now).coerceIn(0, 2500))
+            saveSession()
         }
     }
 
     /** Écrit tout de suite la sauvegarde automatique (mise en arrière-plan sur Android). */
     fun flushAutosave() {
         autosaveJob?.cancel()
-        scope.launch(io) { autosaveNow() }
+        saveSession()
     }
 
-    @kotlin.concurrent.Volatile
-    private var autosaveWarned = false
-
-    /** Sauvegarde immédiate, sur le fil appelant (fermeture de l'appli : elle doit aboutir). */
-    private fun autosaveNow() {
-        val st = _state.value
-        writeAutosave(st)
-        saveSettings(extra = mapOf("session.modified" to st.modified.toString()))
-    }
-
-    private fun writeAutosave(st: AppState) {
-        val xml = runCatching { songXml(st.song) }.getOrNull() ?: return
-        runCatching { storage.writeText(autosavePath, xml) }
+    private fun writeAutosave(st: AppState): Boolean =
+        runCatching { storage.writeText(autosavePath, songXml(st.song)) }
             .onSuccess { autosaveWarned = false }
             .onFailure {
                 Log.e("fichier", "Sauvegarde automatique impossible : $autosavePath", it)
@@ -1718,22 +1846,25 @@ class AppController(
                     scope.launch { message("Sauvegarde automatique impossible (${it.message}) : enregistrez la chanson.") }
                 }
             }
-    }
+            .isSuccess
 
     /** Session précédente : sauvegarde automatique si elle avait des changements, sinon le fichier. */
     private fun restoreSession(settings: Map<String, String>): Triple<Song, String?, Boolean>? {
         val path = settings["session.songPath"]?.takeIf { it.isNotBlank() }
         val modified = settings["session.modified"] == "true"
         if (storage.exists(autosavePath) && (modified || path == null)) {
-            runCatching { H2SongFormat.parse(storage.readText(autosavePath)) }.getOrNull()?.let {
-                return Triple(it, path, modified)
-            }
+            readSong(autosavePath)?.let { return Triple(it, path, modified) }
+            // Illisible : mise de côté, la prochaine sauvegarde automatique l'écraserait.
+            bestEffort { storage.writeBytes("$autosavePath.illisible", storage.readBytes(autosavePath)) }
         }
-        if (path != null && storage.exists(path)) {
-            runCatching { H2SongFormat.parse(storage.readText(path)) }.getOrNull()?.let { return Triple(it, path, false) }
-        }
+        if (path != null && storage.exists(path)) readSong(path)?.let { return Triple(it, path, false) }
         return null
     }
+
+    private fun readSong(path: String): Song? =
+        runCatching { H2SongFormat.parse(storage.readText(path)) }
+            .onFailure { Log.w("fichier", "Session précédente illisible : $path", it) }
+            .getOrNull()
 
     companion object {
         const val DEFAULT_KIT = "GMRockKit"

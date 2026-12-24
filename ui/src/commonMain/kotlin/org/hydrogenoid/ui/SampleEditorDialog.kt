@@ -18,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,9 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.hydrogenoid.core.app.AppController
 import org.hydrogenoid.core.app.AppState
+import org.hydrogenoid.core.app.SampleMarker
+import org.hydrogenoid.core.app.SampleMarkers
 import org.hydrogenoid.core.engine.SampleOverview
 import org.hydrogenoid.core.model.SampleEdit
 import kotlin.math.abs
@@ -46,8 +46,6 @@ import kotlin.math.roundToInt
 private const val ENV_WIDTH = 841
 private const val VOLUME_MAX = 91
 private const val PAN_MAX = 90
-
-private enum class Marker { START, LOOP, END }
 
 /**
  * Éditeur d'échantillons, comme celui d'Hydrogen : début, boucle et fin sur la forme d'onde
@@ -75,13 +73,12 @@ fun SampleEditorDialog(
     var result by remember { mutableStateOf<SampleOverview?>(null) }
     var unreadable by remember { mutableStateOf(false) }
     var editingPan by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         val o = controller.layerOverview(instrument, component, layer, null)
         original = o
         unreadable = o == null
-        if (o != null && edit.endFrame <= 0) edit = edit.copy(endFrame = o.frames)
+        if (o != null) edit = SampleMarkers.normalized(edit, o.frames)
     }
     // Résultat recalculé par le moteur (boucles puis enveloppes), un peu après le dernier geste.
     LaunchedEffect(edit, original) {
@@ -113,7 +110,7 @@ fun SampleEditorDialog(
                         )
                         Text(
                             "${o.frames} trames, ${formatSeconds(o.seconds)} à ${o.sampleRate} Hz · " +
-                                "glissez les repères : début (vert), boucle (jaune), fin (rouge)",
+                                "glissez en haut le début (vert) et la fin (rouge), en bas la boucle (jaune)",
                             fontSize = 12.sp, color = H2Colors.textDim,
                         )
                         MarkerWaveform(o, edit) { edit = it }
@@ -152,11 +149,7 @@ fun SampleEditorDialog(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ToggleButton("Appliquer et écouter", true, {
-                                controller.setLayerEdit(instrument, component, layer, edit.normalized(o.frames))
-                                scope.launch {
-                                    delay(250)   // rechargement des échantillons
-                                    controller.previewLayer(instrument, component, layer)
-                                }
+                                controller.setLayerEdit(instrument, component, layer, SampleMarkers.toSave(edit, o.frames), listen = true)
                             })
                         }
                         Text(
@@ -169,13 +162,6 @@ fun SampleEditorDialog(
             }
         },
     )
-}
-
-/** Réglages cohérents (début ≤ boucle ≤ fin ≤ longueur), comme Hydrogen les exige. */
-private fun SampleEdit.normalized(frames: Int): SampleEdit {
-    val end = endFrame.coerceIn(0, frames)
-    val start = startFrame.coerceIn(0, end)
-    return copy(startFrame = start, loopFrame = loopFrame.coerceIn(start, end), endFrame = end)
 }
 
 @Composable
@@ -194,36 +180,22 @@ private fun DrawScope.drawWave(o: SampleOverview, color: Color) {
     }
 }
 
-/** Forme d'onde d'origine et repères de début, de boucle et de fin à faire glisser. */
+/** Forme d'onde d'origine et repères à faire glisser : début et fin par le haut, boucle par le bas. */
 @Composable
 private fun MarkerWaveform(o: SampleOverview, edit: SampleEdit, onChange: (SampleEdit) -> Unit) {
     val current by rememberUpdatedState(edit)
     val change by rememberUpdatedState(onChange)
-    var dragging by remember { mutableStateOf<Marker?>(null) }
+    var dragging by remember { mutableStateOf<SampleMarker?>(null) }
     Canvas(
         Modifier.fillMaxWidth().height(110.dp)
             .pointerInput(o) {
                 fun frameAt(x: Float) = (x / size.width * o.frames).roundToInt().coerceIn(0, o.frames)
-                fun xOf(frame: Int) = frame.toFloat() / o.frames.coerceAtLeast(1) * size.width
                 detectDragGestures(
-                    onDragStart = { p ->
-                        val e = current
-                        dragging = listOf(Marker.START to e.startFrame, Marker.LOOP to e.loopFrame, Marker.END to e.endFrame)
-                            .minByOrNull { abs(xOf(it.second) - p.x) }?.first
-                    },
+                    onDragStart = { p -> dragging = SampleMarkers.pick(current, frameAt(p.x), lowerHalf = p.y > size.height / 2) },
                     onDragEnd = { dragging = null },
                     onDragCancel = { dragging = null },
-                ) { change2, _ ->
-                    val f = frameAt(change2.position.x)
-                    val e = current
-                    change(
-                        when (dragging) {
-                            Marker.START -> e.copy(startFrame = f.coerceAtMost(e.loopFrame))
-                            Marker.LOOP -> e.copy(loopFrame = f.coerceIn(e.startFrame, e.endFrame))
-                            Marker.END -> e.copy(endFrame = f.coerceAtLeast(e.loopFrame))
-                            null -> e
-                        },
-                    )
+                ) { pointer, _ ->
+                    dragging?.let { change(SampleMarkers.move(current, it, frameAt(pointer.position.x))) }
                 }
             },
     ) {
@@ -234,12 +206,17 @@ private fun MarkerWaveform(o: SampleOverview, edit: SampleEdit, onChange: (Sampl
         // Hors de [début, fin] : non joué.
         drawRect(Color.Black.copy(alpha = 0.45f), Offset.Zero, Size(xOf(edit.startFrame), size.height))
         drawRect(Color.Black.copy(alpha = 0.45f), Offset(xOf(edit.endFrame), 0f), Size(w - xOf(edit.endFrame), size.height))
-        drawLine(H2Colors.green, Offset(xOf(edit.startFrame), 0f), Offset(xOf(edit.startFrame), size.height), strokeWidth = 3f)
-        drawLine(
-            H2Colors.highlight, Offset(xOf(edit.loopFrame), 0f), Offset(xOf(edit.loopFrame), size.height), strokeWidth = 3f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
-        )
-        drawLine(H2Colors.red, Offset(xOf(edit.endFrame), 0f), Offset(xOf(edit.endFrame), size.height), strokeWidth = 3f)
+        // Poignée du côté où elle se tire, dans la moitié où elle se prend.
+        val grip = Size(9.dp.toPx(), 14.dp.toPx())
+        fun marker(frame: Int, color: Color, top: Boolean, toTheLeft: Boolean = false, dashes: PathEffect? = null) {
+            val x = xOf(frame)
+            drawLine(color, Offset(x, 0f), Offset(x, size.height), strokeWidth = 3f, pathEffect = dashes)
+            val left = (if (toTheLeft) x - grip.width else x).coerceIn(0f, w - grip.width)
+            drawRect(color, Offset(left, if (top) 0f else size.height - grip.height), grip)
+        }
+        marker(edit.startFrame, H2Colors.green, top = true)
+        marker(edit.loopFrame, H2Colors.highlight, top = false, dashes = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+        marker(edit.endFrame, H2Colors.red, top = true, toTheLeft = true)
     }
 }
 

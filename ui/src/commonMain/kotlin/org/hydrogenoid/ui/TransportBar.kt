@@ -144,7 +144,7 @@ private fun BpmControl(controller: AppController, state: AppState, narrow: Boole
             title = { Text("Tempo (BPM)") },
             text = {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true,
+                    value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.keepSpacebar(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
             },

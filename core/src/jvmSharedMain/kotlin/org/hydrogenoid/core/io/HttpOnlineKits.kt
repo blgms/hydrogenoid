@@ -78,9 +78,10 @@ class HttpOnlineKitService(
 
     override fun download(kit: OnlineKit, progress: (Long, Long) -> Unit): ImportSource {
         cancelled = false
+        deleteLeftovers(tempDir, "kit-")
         val dir = File(tempDir, "kit-${System.currentTimeMillis()}").apply { mkdirs() }
-        val baseName = kit.folderName.ifBlank { kit.url.substringAfterLast('/').substringBefore('?').removeSuffix(".h2drumkit") }
-        val file = File(dir, FileKitRepository.safeName(java.net.URLDecoder.decode(baseName, "UTF-8")) + ".h2drumkit")
+        val baseName = kit.folderName.ifBlank { OnlineLibraryParser.decodePath(kit.url.substringBefore('?').substringAfterLast('/')).removeSuffix(".h2drumkit") }
+        val file = File(dir, FileKitRepository.safeName(baseName) + ".h2drumkit")
         val started = System.currentTimeMillis()
         try {
             val digest = MessageDigest.getInstance("SHA-256")

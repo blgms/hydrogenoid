@@ -1,7 +1,7 @@
 package org.hydrogenoid.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,8 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.hydrogenoid.core.app.AppController
@@ -144,9 +149,9 @@ fun SongEditor(controller: AppController, state: AppState, modifier: Modifier = 
             // Règle + grille.
             Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll)) {
                 Column {
-                    SongRuler(controller, state, columns, onColumnMenu = { columnMenu = it })
+                    SongRuler(controller, state, columns, hScroll, onColumnMenu = { columnMenu = it })
                     Box(Modifier.verticalScroll(vScroll)) {
-                        SongGrid(controller, state, columns)
+                        SongGrid(controller, state, columns, hScroll, vScroll)
                     }
                 }
             }
@@ -192,57 +197,63 @@ private fun songSeconds(state: AppState): Int {
     return seconds.toInt()
 }
 
+/** Cases de [cellPx] pixels visibles dans une zone qui défile, parmi [count] : elles seules sont dessinées. */
+private fun ScrollState.visibleCells(cellPx: Float, count: Int): IntRange {
+    val first = (value / cellPx).toInt()
+    return first.coerceAtLeast(0)..(first + (viewportSize / cellPx).toInt() + 1).coerceAtMost(count - 1)
+}
+
 @Composable
-private fun SongRuler(controller: AppController, state: AppState, columns: Int, onColumnMenu: (Int) -> Unit) {
+private fun SongRuler(controller: AppController, state: AppState, columns: Int, hScroll: ScrollState, onColumnMenu: (Int) -> Unit) {
     val density = LocalDensity.current
     val transport = controller.transport.collectAsState()
     val song = state.song
-    Box(Modifier.width(CELL_W * columns).height(RULER_H).background(H2Colors.darker)) {
-        Canvas(
-            Modifier.width(CELL_W * columns).height(RULER_H).pointerInput(columns) {
-                val cellPx = with(density) { CELL_W.toPx() }
-                detectTapGestures(
-                    onTap = { pos -> controller.locateColumn((pos.x / cellPx).toInt()) },
-                    onLongPress = { pos -> onColumnMenu((pos.x / cellPx).toInt()) },
-                )
-            },
-        ) {
-            val cellPx = CELL_W.toPx()
-            val t = transport.value
-            if (t.mode == PlaybackMode.SONG && t.column >= 0) {
-                drawRect(H2Colors.highlight.copy(alpha = 0.5f), Offset(t.column * cellPx, 0f), Size(cellPx, size.height))
-            }
-            for (c in 0..columns) {
-                drawLine(H2Colors.songLine, Offset(c * cellPx, size.height * 0.5f), Offset(c * cellPx, size.height), 1f)
-            }
-            for (m in song.tempoMarkers) {
-                if (!song.isTimelineActivated) continue
-                drawRect(H2Colors.red, Offset(m.column * cellPx + 2, 2f), Size(cellPx - 4, 6f))
-            }
+    val measurer = rememberTextMeasurer(cacheSize = 128)
+    val font = LocalTextStyle.current.fontFamily
+    LargeCanvas(
+        CELL_W * columns, RULER_H,
+        Modifier.background(H2Colors.darker).pointerInput(columns) {
+            val cellPx = with(density) { CELL_W.toPx() }
+            detectTapGestures(
+                onTap = { pos -> controller.locateColumn((pos.x / cellPx).toInt()) },
+                onLongPress = { pos -> onColumnMenu((pos.x / cellPx).toInt()) },
+            )
+        },
+    ) {
+        val cellPx = CELL_W.toPx()
+        val t = transport.value
+        if (t.mode == PlaybackMode.SONG && t.column >= 0) {
+            drawRect(H2Colors.highlight.copy(alpha = 0.5f), Offset(t.column * cellPx, 0f), Size(cellPx, size.height))
         }
-        Row {
-            for (c in 0 until columns) {
-                Box(Modifier.width(CELL_W).height(RULER_H), contentAlignment = Alignment.BottomCenter) {
-                    val marker = song.tempoMarkers.firstOrNull { it.column == c }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (marker != null && song.isTimelineActivated) Text(formatBpm(marker.bpm), fontSize = 8.sp, color = H2Colors.red)
-                        Text("${c + 1}", fontSize = 10.sp, color = if (c < song.sequence.size) H2Colors.text else H2Colors.light)
-                    }
-                }
+        /** Texte centré dans la colonne [c], posé sur [bottom] ; retourne son bord supérieur. */
+        fun label(text: String, c: Int, bottom: Float, fontSize: TextUnit, color: Color): Float {
+            val layout = measurer.measure(text, TextStyle(fontSize = fontSize, fontFamily = font))
+            val top = bottom - layout.size.height
+            drawText(layout, color, Offset(c * cellPx + (cellPx - layout.size.width) / 2, top))
+            return top
+        }
+        for (c in hScroll.visibleCells(cellPx, columns)) {
+            drawLine(H2Colors.songLine, Offset(c * cellPx, size.height * 0.5f), Offset(c * cellPx, size.height), 1f)
+            val top = label("${c + 1}", c, size.height - 2.dp.toPx(), 10.sp, if (c < song.sequence.size) H2Colors.text else H2Colors.light)
+            val marker = if (song.isTimelineActivated) song.tempoMarkers.firstOrNull { it.column == c } else null
+            if (marker != null) {
+                drawRect(H2Colors.red, Offset(c * cellPx + 2, 2f), Size(cellPx - 4, 6f))
+                label(formatBpm(marker.bpm), c, top + 2.dp.toPx(), 8.sp, H2Colors.red)
             }
         }
     }
 }
 
 @Composable
-private fun SongGrid(controller: AppController, state: AppState, columns: Int) {
+private fun SongGrid(controller: AppController, state: AppState, columns: Int, hScroll: ScrollState, vScroll: ScrollState) {
     val density = LocalDensity.current
     val transport = controller.transport.collectAsState()
     val currentState by rememberUpdatedState(state)
     val song = state.song
     val rows = song.patterns.size
-    Canvas(
-        Modifier.size(CELL_W * columns, CELL_H * rows.coerceAtLeast(1) + 24.dp).pointerInput(columns) {
+    LargeCanvas(
+        CELL_W * columns, CELL_H * rows.coerceAtLeast(1) + 24.dp,
+        Modifier.pointerInput(columns) {
             val cellPx = with(density) { CELL_W.toPx() }
             val rowPx = with(density) { CELL_H.toPx() }
             detectTapGestures { pos ->
@@ -254,7 +265,9 @@ private fun SongGrid(controller: AppController, state: AppState, columns: Int) {
     ) {
         val cellPx = CELL_W.toPx()
         val rowPx = CELL_H.toPx()
-        for (r in 0 until rows) {
+        val shownRows = vScroll.visibleCells(rowPx, rows)
+        val shownColumns = hScroll.visibleCells(cellPx, columns)
+        for (r in shownRows) {
             val bg = when {
                 r == state.selectedPattern -> H2Colors.songSelectedRow
                 r % 2 == 0 -> H2Colors.songBackground
@@ -262,12 +275,12 @@ private fun SongGrid(controller: AppController, state: AppState, columns: Int) {
             }
             drawRect(bg, Offset(0f, r * rowPx), Size(columns * cellPx, rowPx))
         }
-        for (c in 0..columns) drawLine(H2Colors.songLine, Offset(c * cellPx, 0f), Offset(c * cellPx, rows * rowPx), 1f)
-        for (r in 0..rows) drawLine(H2Colors.songLine, Offset(0f, r * rowPx), Offset(columns * cellPx, r * rowPx), 1f)
+        for (c in shownColumns) drawLine(H2Colors.songLine, Offset(c * cellPx, 0f), Offset(c * cellPx, rows * rowPx), 1f)
+        for (r in 0..rows) if (r in shownRows || r - 1 in shownRows) drawLine(H2Colors.songLine, Offset(0f, r * rowPx), Offset(columns * cellPx, r * rowPx), 1f)
         val t = transport.value
-        for ((c, column) in song.sequence.withIndex()) {
-            for (p in column) {
-                if (p !in 0 until rows) continue
+        for (c in shownColumns) {
+            for (p in song.sequence.getOrElse(c) { emptyList() }) {
+                if (p !in shownRows) continue
                 val playing = t.playing && t.mode == PlaybackMode.SONG && t.column == c
                 val color = if (playing) H2Colors.songCellPlaying else H2Colors.patternPalette[p % H2Colors.patternPalette.size]
                 drawRoundRect(color, Offset(c * cellPx + 3, p * rowPx + 3), Size(cellPx - 6, rowPx - 6), CornerRadius(4f))

@@ -7,6 +7,8 @@ import org.hydrogenoid.core.engine.NativeLibrary
 import org.hydrogenoid.core.engine.RenderRequest
 import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.io.FileKitRepository
+import org.hydrogenoid.core.model.Note
+import org.hydrogenoid.core.model.Pattern
 import org.hydrogenoid.core.model.PlaybackMode
 import java.io.File
 import java.io.RandomAccessFile
@@ -18,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.hydrogenoid.core.model.Song
 
 /**
  * Chaîne complète Kotlin → JNI → moteur C++ : chargement d'un kit Hydrogen,
@@ -147,5 +150,27 @@ class EngineIntegrationTest {
         assertEquals(48000, rate)
         assertTrue(frames > 48000)
         assertTrue(left.maxOf { abs(it) } > 0.02f)
+    }
+
+    @Test
+    fun theCommandLineAppliesTheVolumeOfEachComponent() {
+        val kits = FileKitRepository(Files.createTempDirectory("kits").toFile(), bundledDirs = listOf(File(resources, "common/drumkits")))
+        val kit = kits.load(kits.list().first { it.name == "GMRockKit" }.directory)
+        fun peak(volume: Float): Float {
+            val song = Song(
+                instruments = kit.instruments.take(1), components = kit.components.map { it.copy(volume = volume) },
+                patterns = listOf(Pattern("A", notes = listOf(Note(0, kit.instruments[0].id, 1f)))), sequence = listOf(listOf(0)),
+            )
+            val out = File.createTempFile("h2cli", ".wav")
+            try {
+                assertEquals(0, Cli.renderSong(song, null, out, 48000, ExportFormat.FLOAT32, 0f, 1, repo = kits))
+                return readWav(out).third.maxOf { abs(it) }
+            } finally {
+                out.delete()
+            }
+        }
+        val full = peak(1f)
+        assertTrue(full > 0.05f)
+        assertEquals(full / 2, peak(0.5f), 0.001f)
     }
 }

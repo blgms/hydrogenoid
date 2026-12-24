@@ -132,9 +132,9 @@ fun OnlineKitsDialog(controller: AppController, state: AppState, onDismiss: () -
                         fontSize = 12.sp, color = H2Colors.textDim,
                     )
                 }
-                OutlinedTextField(query, { query = it }, label = { Text("Rechercher") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, label = { Text("Rechercher") }, singleLine = true, modifier = Modifier.fillMaxWidth().keepSpacebar())
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(kits, key = { it.url }) { kit ->
+                    items(kits) { kit ->
                         OnlineKitRow(
                             kit, controller.installedKitFor(kit),
                             onInstall = { if (kit.sizeBytes > 50L * 1024 * 1024) confirm = kit else controller.installOnlineKit(kit) },
@@ -242,9 +242,9 @@ fun OnlineLibraryDialog(controller: AppController, state: AppState, onDismiss: (
                     ToggleButton("Patterns (${library?.patterns?.size ?: 0})", !songs, { songs = false })
                     ToggleButton("Chansons (${library?.songs?.size ?: 0})", songs, { songs = true })
                 }
-                OutlinedTextField(query, { query = it }, label = { Text("Rechercher") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, label = { Text("Rechercher") }, singleLine = true, modifier = Modifier.fillMaxWidth().keepSpacebar())
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(shown, key = { it.url }) { item ->
+                    items(shown) { item ->
                         OnlineLibraryRow(
                             item,
                             sameKit = item.kind == OnlineItemKind.PATTERN && KitNames.same(item.folder, currentKit),

@@ -30,9 +30,10 @@ class PlaybackService : Service() {
         if (intent?.action == ACTION_STOP) {
             Log.i("app", "Arrêt demandé depuis la notification")
             Session.controller?.stop()
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
+        starting = false
         try {
             ServiceCompat.startForeground(
                 this, NOTIFICATION_ID, buildNotification(),
@@ -41,6 +42,11 @@ class PlaybackService : Service() {
         } catch (e: Exception) {
             Log.w("app", "Service de lecture impossible à démarrer", e)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        if (stopWhenStarted) {
+            stopWhenStarted = false
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         if (wakeLock == null) {
@@ -100,11 +106,20 @@ class PlaybackService : Service() {
         /** Sécurité : le verrou se relâche seul après 6 h de lecture continue. */
         private const val MAX_WAKE_MS = 6L * 60 * 60 * 1000
 
-        fun start(context: Context) =
+        // Android ferme l'appli si un service demandé par startForegroundService est arrêté avant
+        // d'être passé au premier plan (lecture arrêtée aussitôt lancée) : l'arrêt attend ce passage.
+        private var starting = false
+        private var stopWhenStarted = false
+
+        fun start(context: Context) {
+            stopWhenStarted = false
             ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
+            starting = true
+        }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, PlaybackService::class.java))
+            if (starting) stopWhenStarted = true
+            else context.stopService(Intent(context, PlaybackService::class.java))
         }
     }
 }

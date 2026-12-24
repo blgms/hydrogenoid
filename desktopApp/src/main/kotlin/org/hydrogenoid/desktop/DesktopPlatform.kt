@@ -15,6 +15,9 @@ import org.hydrogenoid.core.log.Log
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import javax.sound.midi.MidiDevice
 import javax.sound.midi.MidiMessage
 import javax.sound.midi.MidiSystem
@@ -23,6 +26,47 @@ import javax.sound.midi.Sequencer
 import javax.sound.midi.ShortMessage
 import javax.sound.midi.Synthesizer
 import javax.swing.JFileChooser
+import javax.swing.JOptionPane
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Nom du fichier à écrire d'après le nom tapé : l'extension est ajoutée si le nom n'en a pas une
+ * qui correspond au contenu (« Démo v1.2 » → « Démo v1.2.wav »).
+ */
+internal fun fileNameToSave(kind: DocumentKind, typed: String): String {
+    val extensions = when (kind) {
+        DocumentKind.MIDI -> listOf("mid", "midi")
+        DocumentKind.KIT -> listOf("h2drumkit", "tar.gz")
+        DocumentKind.LOG -> listOf("txt", "log")
+        else -> listOf(kind.extension)
+    }
+    if (extensions.any { typed.endsWith(".$it", ignoreCase = true) }) return typed
+    return "${typed.trimEnd('.', ' ')}.${kind.extension}"
+}
+
+/**
+ * [produce] écrit dans un fichier provisoire à côté de [target], qui prend sa place seulement si
+ * tout s'est bien passé : un export annulé ou raté ne détruit pas le fichier précédent.
+ */
+internal suspend fun writeBeside(target: File, produce: suspend (String) -> Boolean): Boolean {
+    val partial = withContext(Dispatchers.IO) { File.createTempFile(".${target.name}.", ".partiel", target.absoluteFile.parentFile) }
+    partial.deleteOnExit()   // appli fermée pendant l'export
+    try {
+        if (!produce(partial.absolutePath)) return false
+        withContext(Dispatchers.IO) {
+            // Lien symbolique : c'est le fichier qu'il désigne qui est remplacé.
+            val final = if (target.exists()) target.canonicalFile else target
+            try {
+                Files.move(partial.toPath(), final.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: IOException) {
+                partial.copyTo(final, overwrite = true)   // certains dossiers réseau ne savent pas renommer
+            }
+        }
+        return true
+    } finally {
+        partial.delete()
+    }
+}
 
 /** Services du PC : sélecteurs de fichiers AWT/Swing, MIDI par Java Sound. */
 class DesktopPlatform : PlatformServices {
@@ -69,17 +113,34 @@ class DesktopPlatform : PlatformServices {
         }
     }
 
-    override fun saveDocument(kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean, onDone: (String?) -> Unit) {
+    override fun saveDocument(
+        kind: DocumentKind, suggestedName: String, produce: suspend (String) -> Boolean,
+        onError: (String) -> Unit, onDone: (String?) -> Unit,
+    ) {
         val dialog = FileDialog(window, "Enregistrer — ${kind.label}", FileDialog.SAVE)
         dialog.directory = lastDir ?: System.getProperty("user.home")
         dialog.file = suggestedName
         dialog.isVisible = true
-        val name = dialog.file ?: return onDone(null)
-        var file = File(dialog.directory, name)
-        if (!file.name.contains('.')) file = File(file.parentFile, "${file.name}.${kind.extension}")
+        val typed = dialog.file ?: return onDone(null)
+        val file = File(dialog.directory, fileNameToSave(kind, typed))
         lastDir = file.parent
+        // La fenêtre du système n'a demandé confirmation que pour le nom tapé.
+        if (file.name != typed && file.exists()) {
+            val answer = JOptionPane.showConfirmDialog(
+                window, "« ${file.name} » existe déjà. Le remplacer ?", "Hydrogenoid", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE,
+            )
+            if (answer != JOptionPane.YES_OPTION) return onDone(null)
+        }
         scope.launch {
-            val ok = runCatching { produce(file.absolutePath) }.getOrDefault(false)
+            val ok = try {
+                writeBeside(file, produce)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("export", "Enregistrement impossible : $file", e)
+                onError(e.message ?: e.toString())
+                false
+            }
             onDone(if (ok) file.absolutePath else null)
         }
     }
@@ -116,7 +177,7 @@ class DesktopPlatform : PlatformServices {
      * relue toutes les deux secondes (noms seulement, sans ouvrir les appareils).
      */
     override fun watchMidiDevices(onChange: () -> Unit) {
-        stopWatching()
+        stopWatchingMidiDevices()
         val thread = Thread({
             var last = runCatching { MidiSystem.getMidiDeviceInfo().map { idOf(it) } }.getOrDefault(emptyList())
             while (!Thread.currentThread().isInterrupted) {
@@ -137,7 +198,7 @@ class DesktopPlatform : PlatformServices {
         watcher = thread
     }
 
-    fun stopWatching() {
+    override fun stopWatchingMidiDevices() {
         watcher?.interrupt()
         watcher = null
     }

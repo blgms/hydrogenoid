@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,16 +38,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -371,3 +380,25 @@ fun formatPan(pan: Float): String {
 }
 
 fun formatPercent(v: Float): String = "${(v * 100).roundToInt()} %"
+
+/**
+ * Champ de texte : la barre d'espace y écrit une espace. Le champ laisse passer l'appui (il attend le
+ * caractère) ; sans ceci il arrive au raccourci de la fenêtre, qui lance ou arrête la lecture.
+ */
+internal fun Modifier.keepSpacebar(): Modifier = onKeyEvent { it.key == Key.Spacebar && !it.isCtrlPressed }
+
+/**
+ * Dessin plus grand que l'écran, à mettre dans un conteneur qui défile. `Modifier.size` ferme l'appli
+ * dès que la taille dépasse ce que Compose sait représenter dans ses contraintes : quelques centaines
+ * de mesures et de patterns suffisent sur un téléphone. Ici, la taille est annoncée sans passer par elles.
+ */
+@Composable
+internal fun LargeCanvas(width: Dp, height: Dp, modifier: Modifier = Modifier, onDraw: DrawScope.() -> Unit) = Spacer(
+    modifier.drawBehind(onDraw).layout { measurable, _ ->
+        val content = measurable.measure(Constraints())
+        layout(width.roundToPx().coerceAtMost(MAX_LAYOUT_PX), height.roundToPx().coerceAtMost(MAX_LAYOUT_PX)) { content.place(0, 0) }
+    },
+)
+
+/** Limite de Compose pour la taille d'un élément : 2^24 pixels. */
+private const val MAX_LAYOUT_PX = 16_000_000

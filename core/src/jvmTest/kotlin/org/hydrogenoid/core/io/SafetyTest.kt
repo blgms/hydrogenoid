@@ -1,6 +1,15 @@
 package org.hydrogenoid.core.io
 
 import org.hydrogenoid.core.app.SafeNames
+import org.hydrogenoid.core.format.H2SongFormat
+import org.hydrogenoid.core.format.MidiSongConverter
+import org.hydrogenoid.core.model.Instrument
+import org.hydrogenoid.core.model.Note
+import org.hydrogenoid.core.model.Pattern
+import org.hydrogenoid.core.model.Song
+import org.xml.sax.InputSource
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -89,5 +98,70 @@ class SafetyTest {
         }
         // Dans les limites : extraite normalement.
         assertEquals(30, KitArchives.extract(ByteArrayInputStream(many), File(root, "c")))
+    }
+
+    @Test
+    fun aLeftoverImportFolderIsNeitherListedNorKept() {
+        // Import interrompu (appli fermée par le système) : une copie partielle reste à côté des kits.
+        val kits = File(root, "drumkits").apply { mkdirs() }
+        val xml = File("src/jvmTest/resources/hydrogen-tests/kits/kit-1.2.3/drumkit.xml").readText()
+        fun folder(name: String) = File(kits, name).apply { mkdirs() }.also { File(it, "drumkit.xml").writeText(xml) }
+        val old = folder(".import-${System.currentTimeMillis() - 3 * 24 * 3600 * 1000L}")
+        val running = folder(".import-${System.currentTimeMillis()}")
+        val installed = folder("Legacy-1.2.3")
+        assertEquals(listOf(installed.absolutePath), FileKitRepository(kits).list().map { it.directory })
+        assertTrue(!old.exists(), "reste d'un ancien import")
+        assertTrue(running.exists(), "import en cours dans une autre fenêtre")
+    }
+
+    @Test
+    fun anAbsurdlyLongMidiFileIsRefused() {
+        // Fichier abîmé : une seule note, à 268 millions de noires du début.
+        val midi = "4d546864 00000006 0000 0001 0001  4d54726b 0000000f  ffffff7f 992464 60892400 00ff2f00"
+        val bytes = midi.filter { it != ' ' }.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val song = Song(instruments = listOf(Instrument(id = 0, name = "Kick", midiOutNote = 36)))
+        assertFailsWith<IllegalArgumentException> { MidiSongConverter.import(bytes, song) }
+    }
+
+    @Test
+    fun patternNamesWithSpacesAroundKeepTheirPlaceInTheSong() {
+        // Hydrogen accepte « Couplet  » : la séquence désigne le pattern par ce nom exact.
+        val song = Song(
+            patterns = listOf(Pattern("Couplet"), Pattern("Couplet "), Pattern(" Refrain")),
+            sequence = listOf(listOf(0), listOf(1), listOf(1, 2)),
+            virtualPatterns = mapOf(" Refrain" to listOf("Couplet ")),
+        )
+        val back = H2SongFormat.parse(H2SongFormat.write(song))
+        assertEquals(song.sequence, back.sequence)
+        assertEquals(song.virtualPatterns, back.virtualPatterns)
+        // Fichier remis en forme par un autre logiciel : les espaces ajoutés autour du nom ne comptent pas.
+        val indented = H2SongFormat.write(song).replace("<patternID>", "<patternID>\n   ")
+        assertEquals(listOf(listOf(0), listOf(0), listOf(0, 2)), H2SongFormat.parse(indented).sequence)
+    }
+
+    @Test
+    fun aKitIsFoundDespiteSpacesAroundItsName() {
+        val kits = File(root, "drumkits/kit").apply { mkdirs() }
+        File("src/jvmTest/resources/hydrogen-tests/kits/kit-1.2.3/drumkit.xml").copyTo(File(kits, "drumkit.xml"))
+        val repository = FileKitRepository(kits.parentFile)
+        val name = repository.list().single().name
+        assertEquals(kits.absolutePath, repository.findByName("$name ")?.directory)
+    }
+
+    @Test
+    fun aSongWithForbiddenCharactersStaysReadableByHydrogen() {
+        // Collés depuis un autre logiciel ; Qt refuse tout le fichier s'il en reste un.
+        val name = "Bat\u0000te\u0008rie\u001B \uFFFE🥁"
+        val xml = H2SongFormat.write(Song(name = name, notes = "ligne 1\nligne 2\tfin", patterns = listOf(Pattern("A\u0001"))))
+        DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(xml)))
+        val back = H2SongFormat.parse(xml)
+        assertEquals("Batterie 🥁", back.name)
+        assertEquals("ligne 1\nligne 2\tfin", back.notes)
+    }
+
+    @Test
+    fun anAbsurdPatternLengthIsLimited() {
+        val xml = H2SongFormat.write(Song(patterns = listOf(Pattern("A", length = 2_000_000_000, notes = listOf(Note(0, 0))))))
+        assertTrue(H2SongFormat.parse(xml).patterns.single().length <= 192 * 64)
     }
 }

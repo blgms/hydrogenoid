@@ -151,6 +151,20 @@ object SongEdits {
         )
     }
 
+    /**
+     * Rang dans [after] du pattern de rang [index] dans [before] (déplacé, décalé par un autre,
+     * modifié ou renommé), ou null s'il n'y est plus.
+     */
+    fun followPattern(before: Song, after: Song, index: Int): Int? {
+        val old = before.patterns.getOrNull(index) ?: return null
+        if (after.patterns.getOrNull(index)?.name == old.name) return index
+        val moved = after.patterns.indexOfFirst { it === old }.takeIf { it >= 0 } ?: after.patterns.indexOfFirst { it.name == old.name }
+        if (moved >= 0) return moved
+        val onlyRenamed = after.patterns.size == before.patterns.size &&
+            after.patterns.indices.all { it == index || after.patterns[it].name == before.patterns[it].name }
+        return index.takeIf { onlyRenamed }
+    }
+
     // ------------------------------------------------------------- sequence
 
     /** Active/désactive un pattern dans une colonne du mode chanson. */
@@ -220,6 +234,21 @@ object SongEdits {
         val list = song.instruments.toMutableList()
         list[index] = transform(list[index])
         return song.copy(instruments = list)
+    }
+
+    /** Vrai si passer de [a] à [b] demande de recharger des échantillons, et pas seulement de changer des réglages. */
+    fun samplesDiffer(a: Song, b: Song): Boolean =
+        a.components != b.components || a.instruments.size != b.instruments.size || a.instruments.indices.any { i ->
+            val x = a.instruments[i]
+            val y = b.instruments[i]
+            x.components != y.components || x.drumkitPath != y.drumkitPath || x.drumkitName != y.drumkitName
+        }
+
+    /** Instruments à charger dans le moteur : volume des composants du kit (componentList d'Hydrogen) compris dans leur gain. */
+    fun instrumentsForEngine(song: Song): List<Instrument> = song.instruments.map { inst ->
+        inst.copy(components = inst.components.map { c ->
+            c.copy(gain = c.gain * (song.components.firstOrNull { it.id == c.componentId }?.volume ?: 1f))
+        })
     }
 
     /**
