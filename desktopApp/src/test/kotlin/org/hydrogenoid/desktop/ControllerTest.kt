@@ -344,6 +344,16 @@ class Dr101AndOnlineKitsTest {
         onMain { }
     }
 
+    /** Attend la fin d'un téléchargement : sur une machine chargée, une durée fixe ne suffit pas toujours. */
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000L
+        while (!condition()) {
+            assertTrue(System.nanoTime() < end, "attendu en vain : $what")
+            Thread.sleep(10)
+        }
+        onMain { }
+    }
+
     private fun newController(online: OnlineKitService? = null): AppController {
         val kits = FileKitRepository(File(data, "drumkits"), bundledDirs = listOf(File(resources, "common/drumkits")))
         engine = OfflineEngine(NativeAudioEngine(48000))
@@ -578,7 +588,7 @@ class Dr101AndOnlineKitsTest {
             val controller = newController(service)
             assertTrue(controller.onlineLibraryAvailable)
             onMain { controller.loadOnlineLibrary() }
-            settle(1200)
+            waitFor("la liste") { controller.state.value.onlineLibrary != null }
             val library = assertNotNull(controller.state.value.onlineLibrary)
             assertEquals(listOf("Demo 1", "Pattern abîmé"), library.patterns.map { it.name })
             val pattern = library.patterns[0]
@@ -591,7 +601,7 @@ class Dr101AndOnlineKitsTest {
             // Pattern : ajouté à la chanson, avec le conseil sur le kit (prévu pour un autre kit).
             val before = controller.state.value.song.patterns.size
             onMain { controller.importOnlinePattern(pattern) }
-            settle(1200)
+            waitFor("le pattern") { controller.state.value.message.orEmpty().contains("importé") }
             assertEquals(before + 1, controller.state.value.song.patterns.size)
             assertEquals(before, controller.state.value.selectedPattern)
             assertEquals("/Patterns/Millo_Drums/Demo%201.h2pattern", requested.single(), "espaces encodés")
@@ -599,13 +609,14 @@ class Dr101AndOnlineKitsTest {
 
             // Empreinte fausse : rien n'est ajouté.
             onMain { controller.importOnlinePattern(library.patterns[1]) }
-            settle(1200)
+            waitFor("le refus") { controller.state.value.message.orEmpty().contains("empreinte") }
             assertEquals(before + 1, controller.state.value.song.patterns.size)
             assertTrue(controller.state.value.message.orEmpty().contains("empreinte"), controller.state.value.message)
             assertNull(controller.state.value.onlineLibraryDownloading)
 
             // Chanson : ouverte et copiée dans les chansons de l'appli.
             onMain { controller.openOnlineSong(library.songs.single()) }
+            waitFor("la chanson") { controller.state.value.song.name == "GM kit demo #1" }
             settle(2500)
             val st = controller.state.value
             assertEquals("GM kit demo #1", st.song.name)
