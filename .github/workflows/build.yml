@@ -133,6 +133,31 @@ jobs:
           name: hydrogenoid-pc
           path: build/dist/*
 
+  # Le paquet Windows est assemblé sous Linux : de la 0.3.0 à la 0.5.1, sa fenêtre ne pouvait pas
+  # s'ouvrir, et rien ne le montrait.
+  windows:
+    name: Paquet Windows sur un vrai Windows
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: hydrogenoid-pc
+          path: build/ci
+
+      - name: Ligne de commande, fenêtre ouverte et refermée
+        shell: pwsh
+        run: ./.github/scripts/windows-smoke-test.ps1 (Get-Item build/ci/*windows*.zip).FullName
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fenetre-windows
+          path: build/windows/
+
   sanitizers:
     name: Moteur sous sanitizers (ASan, UBSan, TSan)
     runs-on: ubuntu-latest

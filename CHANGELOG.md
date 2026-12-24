@@ -9,11 +9,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [0.5.2] - 2026-12-24
 
-Relecture complète du code : une session qui revient toujours telle qu'elle était, « annuler » qui
-agit aussi sur le son, une fermeture sans plantage et des exports qui ne détruisent plus le fichier
-précédent.
+Relecture complète du code : une version Windows qui s'ouvre enfin, une session qui revient toujours
+telle qu'elle était, « annuler » qui agit aussi sur le son, une fermeture sans plantage et des
+exports qui ne détruisent plus le fichier précédent.
 
 ### Corrigé
+
+- **Windows : l'appli ne s'ouvrait pas**, depuis la première version PC (0.3.0). Deux bibliothèques
+  différentes portent le même nom de fichier et une seule restait dans l'archive ; la ligne de
+  commande, qui n'en a pas besoin, marchait et cachait le défaut.
 
 Chansons et session :
 
@@ -83,6 +87,7 @@ Plantages :
   haute, boucle dans la moitié basse, comme dans Hydrogen ; l'un pousse les autres. **Appliquer et
   écouter** joue la couche dès qu'elle est rechargée, et ne recharge rien si rien n'a changé.
 - **Supprimer une chanson** demande confirmation.
+- CI : le paquet Windows est essayé sur un vrai Windows, fenêtre ouverte et refermée.
 - Tests : 40 de plus (94 en tout). Les 33 qui peuvent s'exécuter sur la 0.5.1 y échouent tous ; les
   corrections propres à Android n'ont que la relecture et l'émulateur de la CI.
 

@@ -192,10 +192,17 @@ val windowsPortableDir = layout.buildDirectory.dir("windows-portable/Hydrogenoid
 val assembleWindowsPortable = tasks.register<Sync>("assembleWindowsPortable") {
     group = "distribution"
     dependsOn(buildEngineWindows, downloadWindowsJre, tasks.named("jar"))
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    // Un fichier en double arrête la construction : il en manquerait un dans le paquet.
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     into(windowsPortableDir)
     from(tasks.named("jar")) { into("app") }
-    from(configurations.named("runtimeClasspath")) { into("app") }
+    from(configurations.named("runtimeClasspath")) {
+        into("app")
+        // androidx et JetBrains publient des bibliothèques différentes sous le même nom de fichier
+        // (« runtime-desktop-1.13.0.jar ») : le dossier du cache de Gradle, une somme propre à
+        // chacune, les distingue. Il n'en restait qu'une, et l'appli Windows ne s'ouvrait pas.
+        eachFile { name = "${file.nameWithoutExtension}-${file.parentFile.name.take(8)}.${file.extension}" }
+    }
     from(windowsJreDir) { into("runtime") }
     from(rootProject.layout.projectDirectory.dir("resources/drumkits")) { into("resources/drumkits") }
     from(rootProject.layout.projectDirectory.dir("resources/demos")) { into("resources/demos") }

@@ -680,6 +680,12 @@ choix à retenir :
 - **Fermeture** : le moteur était détruit même si un export ou un chargement s'en servait encore
   (plantage). Chaque appel natif passe par un verrou de lecture ; la destruction annule le travail en
   cours, attend le dernier appel, et les suivants n'ont plus d'effet.
+- **Windows ne s'ouvrait pas**, depuis la 0.3.0 : androidx et JetBrains publient chacun un
+  `runtime-desktop-1.13.0.jar`, et l'assemblage, qui écartait les doublons, gardait celui de 5 Ko.
+  `androidx.compose.runtime.Composer` manquait, donc toute l'interface. Les essais d'avant, sous Wine,
+  n'utilisaient que la ligne de commande. Chaque bibliothèque a maintenant un nom unique et un doublon
+  arrête la construction. Vérifié sous Wine : fenêtre ouverte, note posée, enregistrée, refermée ; et à
+  chaque envoi, par la CI, sur un vrai Windows.
 - **Programme resté en mémoire (Linux)** : trouvé en ouvrant et fermant la vraie fenêtre sur un écran
   virtuel, une dizaine de fois sur une soixantaine avec la 0.5.1. La fenêtre détruite, une erreur X
   arrivait pendant l'arrêt de Java : le fil qui la traitait était gelé avec le verrou de l'écran, et
