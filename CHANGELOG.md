@@ -7,6 +7,85 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+## [0.5.2] - 2026-12-24
+
+Relecture complète du code : une session qui revient toujours telle qu'elle était, « annuler » qui
+agit aussi sur le son, une fermeture sans plantage et des exports qui ne détruisent plus le fichier
+précédent.
+
+### Corrigé
+
+Chansons et session :
+
+- **Reprise après un arrêt brutal** (appli tuée par le système, coupure de courant) : selon le
+  moment, une chanson pouvait revenir sous le fichier d'une autre, et l'écraser à l'enregistrement
+  suivant ; ou une sauvegarde automatique plus ancienne que le fichier était reprise à sa place.
+  La chanson, son fichier et la sauvegarde automatique restent maintenant toujours d'accord.
+- **Session perdue** : fermer l'appli avant la fin de son démarrage remplaçait la session précédente
+  par une chanson vide, et les dernières modifications faites avant une fermeture pouvaient être
+  ignorées au retour. Une sauvegarde automatique illisible est mise de côté au lieu d'être écrasée.
+- **Sauvegarde automatique** : elle attendait 2,5 s de calme, donc rien n'était écrit tant que les
+  modifications s'enchaînaient. Elle a maintenant lieu au plus tard après 10 s.
+- **Import MIDI** : un fichier dont aucune note ne correspond au kit ne vide plus la chanson, et un
+  fichier abîmé qui annonce des milliers de mesures est refusé (1500 au plus) au lieu de remplir la
+  mémoire.
+- **Noms** : deux patterns qui ne diffèrent que par des espaces autour du nom n'étaient plus
+  distingués dans la séquence ; le kit d'une chanson n'était pas retrouvé pour la même raison ; un
+  caractère invisible collé dans un nom rendait le fichier illisible par Hydrogen.
+
+Son et édition :
+
+- **Annuler et rétablir** ramenaient à l'écran les réglages d'un instrument, du compresseur et de la
+  réverb, mais pas dans le son.
+- **Pattern choisi** : en déplacer, copier ou supprimer un autre changeait le pattern joué ou les
+  patterns empilés. La sélection suit maintenant ses patterns, à l'annulation aussi.
+- **Kits** : changer de kit (ou annuler) pendant un chargement pouvait laisser l'ancien dans le
+  moteur ; un réglage fait pendant ce temps était perdu.
+- **Enregistrement en direct** : armer l'enregistrement sans rien jouer ajoutait une étape vide à
+  « annuler » et vidait « rétablir ».
+- **Éditeur d'échantillon** : le repère de début restait bloqué, celui de la boucle étant au même
+  endroit à l'ouverture. Voir « Modifié ».
+- **Barre d'espace** : taper une espace dans un champ de texte lançait ou arrêtait la lecture (PC).
+
+Exports et kits :
+
+- **Export annulé ou raté (PC)** : il détruisait le fichier du même nom. Le nouveau ne prend sa
+  place qu'une fois complet.
+- **Nom avec un point** (« Démo v1.2 ») : l'extension manquait. Elle est ajoutée, avec une
+  confirmation si ce fichier existe déjà.
+- **Raison d'un échec** (disque plein, dossier protégé…) affichée, pour tous les exports.
+- **Pistes séparées** : elles portent le nom actuel des instruments, et un export raté ne laisse
+  plus de dossier incomplet. Sur Android, elles allaient dans un dossier invisible : l'option n'y est
+  plus proposée.
+- **Emoji dans un nom de fichier ou de dossier** : échantillons introuvables, export écrit sous un
+  autre nom.
+- **Kits en ligne** : un nom contenant « % » faisait échouer le téléchargement ; deux entrées à la
+  même adresse fermaient l'appli. Les restes d'un import ou d'un téléchargement interrompu sont
+  effacés après un jour, et n'apparaissent plus parmi les kits.
+- `--render` ignorait le volume des composants du kit.
+
+Plantages :
+
+- **Fermer pendant un travail** (export, chargement d'un kit, note MIDI reçue) : l'appli l'arrête
+  d'abord.
+- **Programme invisible (Linux)** : après la fermeture de la fenêtre, il restait parfois en mémoire
+  sans jamais finir. Lancé sans écran, il s'arrête aussi au lieu de rester bloqué.
+- **Chansons très longues** : l'éditeur ne pouvait pas les afficher (quelques centaines de mesures
+  toutes différentes suffisaient sur un téléphone).
+- Tempo « NaN » tapé au clavier.
+- Android : lecture arrêtée aussitôt lancée ; appli rouverte aussitôt après avoir été quittée (elle
+  restait sans moteur ni sélecteur de fichiers) ; entrée MIDI déconnectée pendant son ouverture, qui
+  restait ouverte.
+
+### Modifié
+
+- **Éditeur d'échantillon** : les repères se prennent par leur poignée, début et fin dans la moitié
+  haute, boucle dans la moitié basse, comme dans Hydrogen ; l'un pousse les autres. **Appliquer et
+  écouter** joue la couche dès qu'elle est rechargée, et ne recharge rien si rien n'a changé.
+- **Supprimer une chanson** demande confirmation.
+- Tests : 40 de plus (94 en tout). Les 33 qui peuvent s'exécuter sur la 0.5.1 y échouent tous ; les
+  corrections propres à Android n'ont que la relecture et l'émulateur de la CI.
+
 ## [0.5.1] - 2026-12-21
 
 Correctifs issus d'une revue complète du projet : sécurité des kits téléchargés, chansons qui ne

@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.5.1-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.5.2-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -24,7 +24,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.5.1-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.5.2-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -35,7 +35,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.5.1-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.5.2-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -161,10 +161,11 @@ Onglet **Kit** :
   groupe d'étouffement (charleston ouverte/fermée), choix de l'échantillon (vélocité, tour de
   rôle, aléatoire), enveloppe ADSR, filtre passe-bas résonant, liste des couches.
 - **Éditer** (sur une couche) ouvre l'**éditeur d'échantillon**, comme celui d'Hydrogen :
-  glissez les repères de début (vert), de boucle (jaune) et de fin (rouge) sur la forme d'onde ;
-  choisissez le sens de la boucle (avant, arrière, aller-retour) et le nombre de passages en plus ;
-  dessinez une enveloppe de volume ou de panoramique sur le résultat (toucher : ajouter un point,
-  glisser : le déplacer, appui long : le retirer). **Appliquer et écouter** fait entendre la
+  sur la forme d'onde, glissez par le haut les repères de début (vert) et de fin (rouge), par le bas
+  celui de la boucle (jaune) ; l'un pousse les autres ; choisissez le sens de la boucle (avant,
+  arrière, aller-retour) et le nombre de passages en plus ; dessinez une enveloppe de volume ou de
+  panoramique sur le résultat (toucher : ajouter un point, glisser : le déplacer, appui long : le
+  retirer). **Appliquer et écouter** fait entendre la
   couche ; **Annuler les changements** revient à l'état d'ouverture (↶ marche aussi). Les réglages
   sont enregistrés dans la chanson et relus par Hydrogen.
 
@@ -263,8 +264,9 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
    - **Fréquence** : **44,1 kHz** (par défaut) ou 48 kHz ; **16 bits**. Le DP-008EX n'importe
      que du **44,1 kHz / 16 bits** : gardez 44,1 kHz pour lui ;
    - **Traîne** : durée gardée après la fin pour les résonances (0 = coupe pile sur la mesure) ;
-   - **Aussi une piste par instrument** : un WAV par instrument en plus (noms courts du type
-     `01KICK.WAV`, avec `PISTES.TXT` qui donne l'instrument de chaque fichier).
+   - **Aussi une piste par instrument** (sur PC) : un WAV par instrument en plus, dans un dossier
+     `…_pistes` à côté du fichier (noms courts du type `01KICK.WAV`, avec `PISTES.TXT` qui donne
+     l'instrument de chaque fichier).
 2. Le nom proposé fait **8 caractères au plus** (ex. `DEMOHYDR.wav`) : le DP-008EX ignore les
    noms plus longs ou accentués.
 3. Branchez le DP-008EX au PC en USB (en mode MULTI TRACK), copiez le fichier dans le dossier
@@ -274,7 +276,7 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
 
 Sur PC, la même chose en ligne de commande :
 `Hydrogenoid --render chanson.h2song DEMOHYDR.wav --rate 44100 --tail 3` (44,1 kHz / 16 bits par défaut ;
-mode chanson comme l'export d'Hydrogen, `--mode pattern` pour le pattern sélectionné).
+mode chanson comme l'export d'Hydrogen, `--mode pattern` pour le premier pattern).
 
 Le fichier s'arrête au même endroit que l'export d'Hydrogen (dès que plus rien ne sonne) ; la
 traîne réglée est un maximum. Avec une réverb, celle-ci s'éteint entièrement.
@@ -296,7 +298,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.5.1
+## 12. Limites connues de la version 0.5.2
 
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
   dans le journal).

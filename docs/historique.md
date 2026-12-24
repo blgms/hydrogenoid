@@ -660,3 +660,43 @@ sécurité des fichiers venus d'Internet, documentation. Ce qui en est sorti :
   la PR. Script rendu robuste : focus rendu à Hydrogenoid (boîte système refermée) avant
   l'appui, un second essai.
 
+---
+
+## 2026-12-24 — Relecture de tout le code et version 0.5.2
+
+> fais une review complète de chaque projet […], vérifie leur bon fonctionnement, et que tout est à
+> jour sur github côté releases et changelogs, et build les releases des dernières versions selon
+> les OS concernés par les projets et update tout localement et sur github
+
+Lecture de tout le code (cœur, moteur C++, interface, PC, Android), puis un test par défaut
+vérifiable sur PC, joué d'abord sur la 0.5.1 pour prouver qu'il y échoue. Détail dans le CHANGELOG ; les
+choix à retenir :
+
+- **Session** : la chanson ouverte, le fait qu'elle soit modifiée et la sauvegarde automatique étaient
+  écrits à des moments différents, par des fils différents. Tout passe maintenant par une seule file
+  d'écritures, dans un ordre tel qu'un arrêt à n'importe quel instant laisse un état cohérent :
+  nouvelle chanson → son fichier d'abord ; modifications → le contenu avant l'indication qu'il faut
+  le reprendre. À la fermeture, l'écriture est faite avant de rendre la main, puis plus rien n'écrit.
+- **Fermeture** : le moteur était détruit même si un export ou un chargement s'en servait encore
+  (plantage). Chaque appel natif passe par un verrou de lecture ; la destruction annule le travail en
+  cours, attend le dernier appel, et les suivants n'ont plus d'effet.
+- **Programme resté en mémoire (Linux)** : trouvé en ouvrant et fermant la vraie fenêtre sur un écran
+  virtuel, une dizaine de fois sur une soixantaine avec la 0.5.1. La fenêtre détruite, une erreur X
+  arrivait pendant l'arrêt de Java : le fil qui la traitait était gelé avec le verrou de l'écran, et
+  la bibliothèque OpenGL l'attendait pour finir. Le programme s'arrête maintenant sans détruire la
+  fenêtre d'abord : aucun blocage sur 170 fermetures.
+- **Chargement des kits** : un seul à la fois, toujours avec les instruments du moment.
+- **Chansons longues** : Compose ne représente pas les très grandes tailles dans ses contraintes et
+  lève une exception. La grille et la règle annoncent leur taille autrement et ne dessinent que ce
+  qui est à l'écran (`LargeCanvas`).
+- **Éditeur d'échantillon** : début et boucle superposés au départ. Repris le principe d'Hydrogen :
+  la moitié basse du dessin est à la boucle, la moitié haute au début et à la fin.
+- **Pistes séparées sur Android** : retirées de l'interface (elles allaient dans un dossier privé de
+  l'appli) plutôt que d'ajouter le choix d'un dossier ; à reprendre si le besoin se présente.
+- Vu et laissé : l'automation de vélocité non modifiable (déjà dans les limites connues), les pads
+  « jouer un pattern » désignés par leur rang, une entrée MIDI Android qui échoue à s'ouvrir et reste
+  affichée connectée (l'échec est au journal).
+- Tests : 94 (54 avant), moteur 1 423 vérifications en normal et sous AddressSanitizer et
+  ThreadSanitizer. Écrans comparés avant et après : seuls changent l'éditeur d'échantillon et, d'un
+  point, les numéros de la règle.
+- Version **0.5.2** (versionCode 12).
