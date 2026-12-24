@@ -7,44 +7,74 @@ import org.hydrogenoid.core.model.MAX_INSTRUMENTS
 import org.hydrogenoid.core.model.PlaybackMode
 import org.hydrogenoid.core.model.ReverbSettings
 import org.hydrogenoid.core.model.Song
+import java.util.concurrent.locks.LockSupport
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 /**
  * Moteur natif (C++) partagé par Android (Oboe) et le PC (miniaudio).
  * La bibliothèque doit avoir été chargée via [NativeLibrary].
+ *
+ * L'appli peut se fermer pendant qu'un autre fil se sert du moteur (export, chargement d'un kit,
+ * message MIDI) : chaque appel natif passe par [native], et [release] attend le dernier avant de
+ * détruire le moteur. Un appel venu ensuite n'a plus d'effet, au lieu de faire planter l'appli.
  */
 class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : AudioEngine {
 
     private var handle: Long = NativeBridge.nCreate(requestedSampleRate, bufferFrames)
+    private val lifetime = ReentrantReadWriteLock()
+    /** Fermeture demandée : un chargement ou un export s'arrête dès que possible. */
+    @Volatile private var closing = false
     private val transportBuffer = DoubleArray(9)
-    private var running = false
+    @Volatile private var running = false
 
     override val sampleRate: Int = NativeBridge.nSampleRate(handle)
     override val isRunning: Boolean get() = running
 
-    override fun start(): Boolean {
-        running = NativeBridge.nStartAudio(handle)
-        return running
+    /** [block] avec le moteur natif, qui ne peut pas être détruit entre-temps ; [released] s'il l'est déjà. */
+    private inline fun <T> native(released: T, block: (Long) -> T): T {
+        lifetime.readLock().lock()
+        try {
+            return if (handle == 0L) released else block(handle)
+        } finally {
+            lifetime.readLock().unlock()
+        }
     }
 
-    override fun stop() {
-        NativeBridge.nStopAudio(handle)
+    private inline fun native(block: (Long) -> Unit) = native(Unit, block)
+
+    override fun start(): Boolean = native(false) { h -> NativeBridge.nStartAudio(h).also { running = it } }
+
+    override fun stop() = native { h ->
+        NativeBridge.nStopAudio(h)
         running = false
     }
 
     override fun release() {
-        if (handle != 0L) {
-            NativeBridge.nDestroy(handle)
+        closing = true
+        val lock = lifetime.writeLock()
+        // Annulation redemandée à chaque tour : un export qui commence tout juste efface la précédente.
+        while (!lock.tryLock()) {
+            cancelRender()
+            LockSupport.parkNanos(2_000_000)
+        }
+        try {
+            if (handle != 0L) NativeBridge.nDestroy(handle)
             handle = 0L
             running = false
+        } finally {
+            lock.unlock()
         }
     }
 
-    override fun description(): String = NativeBridge.nAudioDescription(handle)
+    override fun description(): String = native("") { NativeBridge.nAudioDescription(it) }
 
-    override fun cpuLoad(): Float = NativeBridge.nCpuLoad(handle)
+    override fun cpuLoad(): Float = native(0f) { NativeBridge.nCpuLoad(it) }
 
-    override fun loadInstruments(instruments: List<Instrument>, resolve: (Instrument, Int, Int) -> String?): LoadReport {
-        val builder = NativeBridge.nKitBegin(handle)
+    override fun loadInstruments(instruments: List<Instrument>, resolve: (Instrument, Int, Int) -> String?): LoadReport =
+        native(LoadReport(emptyList(), 0)) { h -> loadKit(h, instruments, resolve) }
+
+    private fun loadKit(h: Long, instruments: List<Instrument>, resolve: (Instrument, Int, Int) -> String?): LoadReport {
+        val builder = NativeBridge.nKitBegin(h)
         val missing = mutableListOf<String>()
         var loaded = 0
         try {
@@ -60,6 +90,7 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
                 if (engineIndex != index) break
                 for ((ci, component) in inst.components.withIndex()) {
                     for ((li, layer) in component.layers.withIndex()) {
+                        if (closing) break
                         val path = resolve(inst, ci, li)
                         if (path == null) {
                             missing += "${inst.name} : ${layer.filename}"
@@ -87,15 +118,18 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
                     }
                 }
             }
-            NativeBridge.nKitCommit(handle, builder)
         } catch (t: Throwable) {
             NativeBridge.nKitDiscard(builder)
             throw t
         }
+        // Appli en cours de fermeture : kit incomplet, plus personne pour l'entendre.
+        if (closing) NativeBridge.nKitDiscard(builder) else NativeBridge.nKitCommit(h, builder)
         return LoadReport(missing, loaded)
     }
 
-    override fun loadSong(song: Song) {
+    override fun loadSong(song: Song) = native { h -> loadSong(h, song) }
+
+    private fun loadSong(h: Long, song: Song) {
         val builder = NativeBridge.nSongBegin()
         NativeBridge.nSongSetGlobals(
             builder, song.bpm, song.swingFactor, song.humanizeTime, song.humanizeVelocity, song.isTimelineActivated,
@@ -137,25 +171,25 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
             val marker = if (song.isTimelineActivated) song.tempoMarkers.lastOrNull { it.column == column }?.bpm ?: 0f else 0f
             NativeBridge.nSongAddColumn(builder, expanded.toIntArray(), marker)
         }
-        NativeBridge.nSongCommit(handle, builder)
+        NativeBridge.nSongCommit(h, builder)
     }
 
-    override fun play(countInBars: Int) = NativeBridge.nPlay(handle, countInBars)
-    override fun stopTransport(rewind: Boolean) = NativeBridge.nStop(handle, rewind)
-    override fun locate(tick: Long) = NativeBridge.nLocate(handle, tick)
-    override fun setMode(mode: PlaybackMode) = NativeBridge.nSetMode(handle, if (mode == PlaybackMode.SONG) 1 else 0)
-    override fun setBpm(bpm: Float) = NativeBridge.nSetBpm(handle, bpm)
-    override fun setLoop(loop: Boolean) = NativeBridge.nSetLoop(handle, loop)
+    override fun play(countInBars: Int) = native { NativeBridge.nPlay(it, countInBars) }
+    override fun stopTransport(rewind: Boolean) = native { NativeBridge.nStop(it, rewind) }
+    override fun locate(tick: Long) = native { NativeBridge.nLocate(it, tick) }
+    override fun setMode(mode: PlaybackMode) = native { NativeBridge.nSetMode(it, if (mode == PlaybackMode.SONG) 1 else 0) }
+    override fun setBpm(bpm: Float) = native { NativeBridge.nSetBpm(it, bpm) }
+    override fun setLoop(loop: Boolean) = native { NativeBridge.nSetLoop(it, loop) }
     override fun setPatternSelection(patterns: List<Int>, immediate: Boolean) =
-        NativeBridge.nSetPatternSelection(handle, patterns.toIntArray(), immediate)
-    override fun setMetronome(enabled: Boolean, volume: Float) = NativeBridge.nSetMetronome(handle, enabled, volume)
+        native { NativeBridge.nSetPatternSelection(it, patterns.toIntArray(), immediate) }
+    override fun setMetronome(enabled: Boolean, volume: Float) = native { NativeBridge.nSetMetronome(it, enabled, volume) }
     override fun setGroove(swing: Float, humanizeTime: Float, humanizeVelocity: Float) =
-        NativeBridge.nSetGroove(handle, swing, humanizeTime, humanizeVelocity)
+        native { NativeBridge.nSetGroove(it, swing, humanizeTime, humanizeVelocity) }
 
-    override fun transport(): TransportState {
-        NativeBridge.nTransport(handle, transportBuffer)
+    override fun transport(): TransportState = native(TransportState()) { h ->
+        NativeBridge.nTransport(h, transportBuffer)
         val b = transportBuffer
-        return TransportState(
+        TransportState(
             playing = b[0] != 0.0,
             mode = if (b[1].toInt() == 1) PlaybackMode.SONG else PlaybackMode.PATTERN,
             tick = b[2],
@@ -169,23 +203,23 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
     }
 
     override fun setMix(index: Int, volume: Float, pan: Float, muted: Boolean, soloed: Boolean) =
-        NativeBridge.nSetMix(handle, index, volume, pan, muted, soloed)
+        native { NativeBridge.nSetMix(it, index, volume, pan, muted, soloed) }
 
     override fun setCompressor(index: Int, settings: CompressorSettings) =
-        NativeBridge.nSetCompressor(handle, index, settings.enabled, compressorValues(settings))
+        native { NativeBridge.nSetCompressor(it, index, settings.enabled, compressorValues(settings)) }
 
     override fun setReverb(index: Int, settings: ReverbSettings) =
-        NativeBridge.nSetReverb(handle, index, settings.enabled, reverbValues(settings))
+        native { NativeBridge.nSetReverb(it, index, settings.enabled, reverbValues(settings)) }
 
     override fun setInstrumentParams(index: Int, instrument: Instrument) =
-        NativeBridge.nSetInstrumentParams(handle, index, paramInts(instrument), paramFloats(instrument))
+        native { NativeBridge.nSetInstrumentParams(it, index, paramInts(instrument), paramFloats(instrument)) }
 
-    override fun setMaster(volume: Float, limiter: Boolean) = NativeBridge.nSetMaster(handle, volume, limiter)
+    override fun setMaster(volume: Float, limiter: Boolean) = native { NativeBridge.nSetMaster(it, volume, limiter) }
 
     override fun meters(count: Int): MeterFrame {
         val n = count.coerceIn(0, MAX_INSTRUMENTS)
         val out = FloatArray(n * 3 + 2)
-        NativeBridge.nMeters(handle, out, n)
+        native { NativeBridge.nMeters(it, out, n) }
         return MeterFrame(
             FloatArray(n) { out[it * 3] },
             FloatArray(n) { out[it * 3 + 1] },
@@ -195,23 +229,26 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
         )
     }
 
-    override fun trigger(index: Int, velocity: Float) = NativeBridge.nTrigger(handle, index, velocity)
+    override fun trigger(index: Int, velocity: Float) = native { NativeBridge.nTrigger(it, index, velocity) }
 
     override fun midiMessage(status: Int, data1: Int, data2: Int, timestampNs: Long) =
-        NativeBridge.nMidi(handle, status, data1, data2, timestampNs)
+        native { NativeBridge.nMidi(it, status, data1, data2, timestampNs) }
 
     override fun setMidiSettings(settings: MidiSettings) =
-        NativeBridge.nSetMidiConfig(handle, settings.channel, settings.clockSync, settings.transportFollow, settings.syncOffsetMs)
+        native { NativeBridge.nSetMidiConfig(it, settings.channel, settings.clockSync, settings.transportFollow, settings.syncOffsetMs) }
 
-    override fun render(request: RenderRequest): Int = NativeBridge.nRender(
-        handle, request.path, request.sampleRate, request.format.bits,
-        if (request.mode == PlaybackMode.SONG) 1 else 0, request.loops, request.tailSeconds,
-        request.includeMetronome, request.stemsDirectory,
-    )
+    override fun render(request: RenderRequest): Int = native(AudioEngine.RENDER_CANCELLED) { h ->
+        if (closing) return AudioEngine.RENDER_CANCELLED
+        NativeBridge.nRender(
+            h, request.path, request.sampleRate, request.format.bits,
+            if (request.mode == PlaybackMode.SONG) 1 else 0, request.loops, request.tailSeconds,
+            request.includeMetronome, request.stemsDirectory,
+        )
+    }
 
-    override fun renderProgress(): Float = NativeBridge.nRenderProgress(handle)
+    override fun renderProgress(): Float = native(0f) { NativeBridge.nRenderProgress(it) }
 
-    override fun cancelRender() = NativeBridge.nCancelRender(handle)
+    override fun cancelRender() = native { NativeBridge.nCancelRender(it) }
 
     override fun pollLogs(): List<EngineLogLine> {
         val out = ArrayList<EngineLogLine>()
@@ -225,15 +262,13 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
 
     private val audioInfoBuffer = DoubleArray(5)
 
-    override fun audioInfo(): AudioInfo? {
-        if (handle == 0L) return null
-        NativeBridge.nAudioInfo(handle, audioInfoBuffer)
+    override fun audioInfo(): AudioInfo? = native<AudioInfo?>(null) { h ->
+        NativeBridge.nAudioInfo(h, audioInfoBuffer)
         val b = audioInfoBuffer
-        if (b[0] <= 0.0) return null
-        return AudioInfo(b[0].toInt(), b[1].toInt(), b[2].toInt(), b[3].toInt(), b[4])
+        if (b[0] <= 0.0) null else AudioInfo(b[0].toInt(), b[1].toInt(), b[2].toInt(), b[3].toInt(), b[4])
     }
 
-    override fun setInterpolation(mode: Interpolation) = NativeBridge.nSetInterpolation(handle, mode.ordinal)
+    override fun setInterpolation(mode: Interpolation) = native { NativeBridge.nSetInterpolation(it, mode.ordinal) }
 
     override fun sampleOverview(path: String, buckets: Int, edit: org.hydrogenoid.core.model.SampleEdit?): SampleOverview? {
         val loops = if (edit == null) IntArray(0) else intArrayOf(
@@ -248,23 +283,22 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
         return SampleOverview(raw[0].toInt(), raw[1].toInt(), FloatArray(n) { raw[2 + 2 * it] }, FloatArray(n) { raw[3 + 2 * it] })
     }
 
-    override fun setBufferFrames(frames: Int): Boolean = handle != 0L && NativeBridge.nSetBufferFrames(handle, frames)
+    override fun setBufferFrames(frames: Int): Boolean = native(false) { NativeBridge.nSetBufferFrames(it, frames) }
 
-    override fun outputDevices(): List<String> = if (handle == 0L) emptyList() else NativeBridge.nOutputDevices(handle).toList()
+    override fun outputDevices(): List<String> = native(emptyList()) { NativeBridge.nOutputDevices(it).toList() }
 
-    override fun setOutputDevice(name: String): Boolean = handle != 0L && NativeBridge.nSetOutputDevice(handle, name)
+    override fun setOutputDevice(name: String): Boolean = native(false) { NativeBridge.nSetOutputDevice(it, name) }
 
     private val statsBuffer = LongArray(8)
 
-    override fun stats(): EngineStats? {
-        if (handle == 0L) return null
-        NativeBridge.nStats(handle, statsBuffer)
+    override fun stats(): EngineStats? = native<EngineStats?>(null) { h ->
+        NativeBridge.nStats(h, statsBuffer)
         val b = statsBuffer
-        return EngineStats(b[0], b[1], b[2], b[3], b[4], b[5] / 1000f, b[6].toInt(), b[7])
+        EngineStats(b[0], b[1], b[2], b[3], b[4], b[5] / 1000f, b[6].toInt(), b[7])
     }
 
     /** Libère les objets rendus par le fil audio (à appeler régulièrement). */
-    fun collect() = NativeBridge.nCollect(handle)
+    fun collect() = native { NativeBridge.nCollect(it) }
 
     private fun paramInts(i: Instrument) = intArrayOf(
         if (i.applyVelocity) 1 else 0,

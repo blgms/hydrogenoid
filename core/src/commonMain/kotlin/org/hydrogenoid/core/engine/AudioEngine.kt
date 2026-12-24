@@ -104,6 +104,7 @@ interface AudioEngine {
     val isRunning: Boolean
     fun start(): Boolean
     fun stop()
+    /** Arrête un export ou un chargement en cours, puis libère le moteur : les appels suivants n'ont plus d'effet. */
     fun release()
     fun description(): String
     fun cpuLoad(): Float
@@ -136,7 +137,7 @@ interface AudioEngine {
     fun midiMessage(status: Int, data1: Int, data2: Int, timestampNs: Long)
     fun setMidiSettings(settings: MidiSettings)
 
-    /** Bloquant : à appeler hors du fil de l'interface. 0 = succès. */
+    /** Bloquant : à appeler hors du fil de l'interface. 0 = succès, [RENDER_CANCELLED] = annulé, autre valeur = échec. */
     fun render(request: RenderRequest): Int
     fun renderProgress(): Float
     fun cancelRender()
@@ -156,4 +157,8 @@ interface AudioEngine {
     /** PC : périphériques de sortie disponibles, et celui à utiliser ("" = celui du système). */
     fun outputDevices(): List<String> = emptyList()
     fun setOutputDevice(name: String): Boolean = false
+
+    companion object {
+        const val RENDER_CANCELLED = -2
+    }
 }

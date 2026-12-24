@@ -83,11 +83,38 @@ const char* loadErrorText(SampleLoadError e) {
     }
 }
 
+// Java string -> real UTF-8. GetStringUTFChars returns "modified UTF-8", where a character beyond
+// U+FFFF is two 3-byte surrogates: a path with an emoji then names another file, never found.
 std::string toString(JNIEnv* env, jstring s) {
     if (s == nullptr) return {};
-    const char* chars = env->GetStringUTFChars(s, nullptr);
-    std::string out = chars != nullptr ? chars : "";
-    if (chars != nullptr) env->ReleaseStringUTFChars(s, chars);
+    const jsize n = env->GetStringLength(s);
+    const jchar* chars = env->GetStringChars(s, nullptr);
+    if (chars == nullptr) return {};
+    std::string out;
+    out.reserve(static_cast<size_t>(n));
+    for (jsize i = 0; i < n; ++i) {
+        uint32_t cp = chars[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n && chars[i + 1] >= 0xDC00 && chars[i + 1] <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (static_cast<uint32_t>(chars[i + 1]) - 0xDC00);
+            ++i;
+        }
+        if (cp < 0x80) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800) {
+            out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else if (cp < 0x10000) {
+            out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        } else {
+            out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+            out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+        }
+    }
+    env->ReleaseStringChars(s, chars);
     return out;
 }
 
