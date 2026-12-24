@@ -62,6 +62,27 @@ else
   echo "ÉCHEC : le service de lecture ne tourne pas pendant la lecture"
   fail=1
 fi
+
+echo "== Rotation pendant la lecture"
+rotate() { adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation "$1"; sleep 5; }
+# Barre d'état d'après le gestionnaire de fenêtres : « true » affichée, « false » masquée.
+status_bar() {
+  adb shell dumpsys window displays | tr -d '\r' | tee "$OUT/ecran-$1.txt" |
+    grep -m1 -oE 'InsetsSource .*(ITYPE_STATUS_BAR|statusBars) .*visible=(true|false)' | grep -oE '(true|false)$'
+}
+check_rotation() {   # <position> <orientation> <barre d'état attendue>
+  rotate "$1"
+  adb exec-out screencap -p > "$OUT/1c-$2.png"
+  bar=$(status_bar "$2")
+  if [ "$bar" = "$3" ] && { [ "$started" = 0 ] || service_running; }; then
+    echo "$2 : barre d'état visible=$bar, lecture en cours : OK"
+  else
+    echo "ÉCHEC : $2, barre d'état visible=${bar:-?} (attendu : $3), service de lecture : $(service_running && echo actif || echo arrêté)"
+    fail=1
+  fi
+}
+check_rotation 1 paysage false
+check_rotation 0 portrait true
 focus_app
 adb shell input keyevent KEYCODE_MEDIA_PLAY_PAUSE
 sleep 3

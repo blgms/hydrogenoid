@@ -219,6 +219,9 @@ fun ExportAudioDialog(controller: AppController, state: AppState, onDismiss: () 
                     else "Mode pattern : le(s) pattern(s) sélectionné(s), répété(s).",
                     fontSize = 13.sp,
                 )
+                if (state.song.masterMono) {
+                    Text("« Mono » est activé dans le mixeur : le même son à gauche et à droite.", fontSize = 12.sp, color = H2Colors.highlight)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Fréquence", Modifier.weight(1f))
                     Dropdown(

@@ -103,7 +103,8 @@ public:
     void setCompressor(int instrument, const CompressorParams& params);
     void setReverb(int instrument, const ReverbParams& params);
     void setInstrumentParams(int instrument, const InstrumentParams& params);
-    void setMaster(float volume, bool limiter);
+    // mono: left and right averaged on both outputs (exports and stems included).
+    void setMaster(float volume, bool limiter, bool mono = false);
 
     // ---- Live input -----------------------------------------------------------
     void trigger(int instrument, float velocity);
@@ -226,6 +227,7 @@ private:
         std::vector<InstrumentParams> params;
         float masterVolume = 1.0f;
         bool limiter = true;
+        bool mono = false;
         float bpm = 120.0f;
         float swing = 0.0f, humanizeTime = 0.0f, humanizeVelocity = 0.0f;
         bool loop = false;
@@ -293,6 +295,7 @@ private:
 
     float masterVolume_ = 1.0f;
     bool limiter_ = true;
+    bool mono_ = false;
     float masterL_[kMaxBlock];
     float masterR_[kMaxBlock];
 

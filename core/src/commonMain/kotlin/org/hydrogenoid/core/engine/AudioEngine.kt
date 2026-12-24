@@ -130,7 +130,8 @@ interface AudioEngine {
     fun setCompressor(index: Int, settings: CompressorSettings)
     fun setReverb(index: Int, settings: ReverbSettings)
     fun setInstrumentParams(index: Int, instrument: Instrument)
-    fun setMaster(volume: Float, limiter: Boolean)
+    /** [mono] : gauche et droite additionnées, à l'écoute comme à l'export. */
+    fun setMaster(volume: Float, limiter: Boolean, mono: Boolean)
     fun meters(count: Int): MeterFrame
 
     fun trigger(index: Int, velocity: Float)

@@ -578,6 +578,7 @@ object H2SongFormat {
             tags = tags,
             velocityAutomation = automation,
             masterLimiter = ext?.bool("masterLimiter", true) ?: true,
+            masterMono = ext?.bool("masterMono", false) ?: false,
             ladspaXml = root.child("ladspa")?.let { XmlWriter.write(it, declaration = false) } ?: "",
         )
     }
@@ -688,6 +689,7 @@ object H2SongFormat {
         }
         root.node("hydrogenoid") {
             add("masterLimiter", song.masterLimiter)
+            if (song.masterMono) add("masterMono", true)
         }
         return XmlWriter.write(root)
     }

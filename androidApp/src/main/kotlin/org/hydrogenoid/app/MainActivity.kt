@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,9 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +123,9 @@ object Session {
     }
 }
 
+/** Plus petite largeur d'une tablette, d'après Android. */
+private const val TABLET_WIDTH_DP = 600
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -126,6 +133,24 @@ class MainActivity : ComponentActivity() {
         val (controller, platform) = Session.get(this)
         platform.attach(this)
         setContent { App(controller) }
+        fitStatusBar(resources.configuration)
+    }
+
+    /** Rotation : l'activité n'est pas recréée (configChanges au manifeste). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        fitStatusBar(newConfig)
+    }
+
+    /** Téléphone en paysage : barre d'état masquée, la hauteur est comptée (un glissement depuis le bord la montre). */
+    private fun fitStatusBar(config: Configuration) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        if (config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.smallestScreenWidthDp < TABLET_WIDTH_DP) {
+            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     override fun onStart() {

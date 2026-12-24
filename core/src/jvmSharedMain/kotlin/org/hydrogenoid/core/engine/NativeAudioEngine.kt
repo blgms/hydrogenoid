@@ -214,7 +214,8 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
     override fun setInstrumentParams(index: Int, instrument: Instrument) =
         native { NativeBridge.nSetInstrumentParams(it, index, paramInts(instrument), paramFloats(instrument)) }
 
-    override fun setMaster(volume: Float, limiter: Boolean) = native { NativeBridge.nSetMaster(it, volume, limiter) }
+    override fun setMaster(volume: Float, limiter: Boolean, mono: Boolean) =
+        native { NativeBridge.nSetMaster(it, volume, limiter, mono) }
 
     override fun meters(count: Int): MeterFrame {
         val n = count.coerceIn(0, MAX_INSTRUMENTS)

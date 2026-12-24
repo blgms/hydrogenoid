@@ -5,6 +5,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -27,6 +30,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,13 +38,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +67,7 @@ import kotlin.math.roundToInt
 private val ROW_HEIGHT = 34.dp
 private val INSTRUMENT_COLUMN = 118.dp
 private const val BASE_DP_PER_TICK = 2.4f
+private val ZOOM_RANGE = 0.5f..4f
 /** Marge à gauche de la grille : les notes du premier temps restent entières. */
 private val GRID_MARGIN = 14.dp
 
@@ -72,7 +80,9 @@ fun PatternEditor(controller: AppController, state: AppState, modifier: Modifier
         EmptyHint("Aucun pattern", modifier)
         return
     }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    val zoomState = remember { mutableFloatStateOf(1f) }
+    var zoom by zoomState
+    val pinch = remember { PinchAnchor() }
     var rulerMode by remember { mutableStateOf(RulerMode.VELOCITY) }
     var editedNote by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val hScroll = rememberScrollState()
@@ -84,10 +94,13 @@ fun PatternEditor(controller: AppController, state: AppState, modifier: Modifier
     // Écran bas (téléphone en paysage) : règle repliée par défaut.
     val rulerVisible = showRuler ?: (maxHeight >= 480.dp)
     Column(Modifier.fillMaxSize()) {
-        PatternToolbar(controller, state, pattern, zoom, onZoom = { zoom = it.coerceIn(0.5f, 4f) })
+        PatternToolbar(controller, state, pattern, zoom, onZoom = { zoom = it.coerceIn(ZOOM_RANGE) })
         Row(Modifier.weight(1f).fillMaxWidth()) {
             InstrumentColumn(controller, state, vScroll)
-            Box(Modifier.weight(1f).fillMaxHeight().horizontalScroll(hScroll).verticalScroll(vScroll)) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight().pinchToZoom(zoomState, hScroll, pinch).keepPinchedTick(pinch, hScroll, dpPerTick)
+                    .horizontalScroll(hScroll).verticalScroll(vScroll),
+            ) {
                 PatternGrid(controller, state, pattern, dpPerTick, onEditNote = { editedNote = it.instrumentId to it.position })
             }
         }
@@ -116,6 +129,52 @@ fun PatternEditor(controller: AppController, state: AppState, modifier: Modifier
     editedNote?.let { (instrumentId, position) ->
         NoteDialog(controller, state, instrumentId, position) { editedNote = null }
     }
+}
+
+/** Endroit pincé : le tick [tick] doit rester à l'abscisse [x] de la zone visible ([moved] : zoom changé, pas encore appliqué). */
+private class PinchAnchor(var tick: Float = 0f, var x: Float = 0f, var moved: Boolean = false)
+
+/**
+ * Zoom horizontal par pincement. Les événements sont lus avant le défilement et les notes : dès le
+ * deuxième doigt posé, ceux-ci ne reçoivent plus rien jusqu'à ce que tous les doigts soient levés.
+ */
+private fun Modifier.pinchToZoom(zoom: MutableFloatState, hScroll: ScrollState, anchor: PinchAnchor) = pointerInput(zoom, hScroll, anchor) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var fingers = 1
+        var pinching = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val pressed = event.changes.filter { it.pressed }
+            pinching = pinching || pressed.size >= 2
+            if (pinching && pressed.isNotEmpty()) {
+                val x = pressed.map { it.position.x }.average().toFloat()
+                if (pressed.size != fingers) {
+                    fingers = pressed.size
+                    anchor.tick = (hScroll.value + x - GRID_MARGIN.toPx()) / (BASE_DP_PER_TICK * zoom.floatValue).dp.toPx()
+                }
+                val target = (zoom.floatValue * event.calculateZoom()).coerceIn(ZOOM_RANGE)
+                if (target != zoom.floatValue) {
+                    zoom.floatValue = target
+                    anchor.x = x
+                    anchor.moved = true
+                }
+            }
+            if (pinching) event.changes.forEach { it.consume() }
+        } while (pressed.isNotEmpty())
+    }
+}
+
+/** Défile une fois la grille mesurée à sa nouvelle largeur, avant son affichage : l'endroit pincé ne bouge pas. */
+private fun Modifier.keepPinchedTick(anchor: PinchAnchor, hScroll: ScrollState, dpPerTick: Float) = layout { measurable, constraints ->
+    val content = measurable.measure(constraints)
+    if (anchor.moved) {
+        anchor.moved = false
+        Snapshot.withoutReadObservation {
+            hScroll.dispatchRawDelta(anchor.tick * dpPerTick.dp.toPx() + GRID_MARGIN.toPx() - anchor.x - hScroll.value)
+        }
+    }
+    layout(content.width, content.height) { content.place(0, 0) }
 }
 
 @Composable

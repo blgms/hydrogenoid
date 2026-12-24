@@ -60,7 +60,7 @@ object NativeBridge {
     @JvmStatic external fun nSetCompressor(handle: Long, instrument: Int, enabled: Boolean, values: FloatArray)
     @JvmStatic external fun nSetReverb(handle: Long, instrument: Int, enabled: Boolean, values: FloatArray)
     @JvmStatic external fun nSetInstrumentParams(handle: Long, instrument: Int, ints: IntArray, floats: FloatArray)
-    @JvmStatic external fun nSetMaster(handle: Long, volume: Float, limiter: Boolean)
+    @JvmStatic external fun nSetMaster(handle: Long, volume: Float, limiter: Boolean, mono: Boolean)
     @JvmStatic external fun nMeters(handle: Long, out: FloatArray, maxInstruments: Int): Int
 
     @JvmStatic external fun nTrigger(handle: Long, instrument: Int, velocity: Float)

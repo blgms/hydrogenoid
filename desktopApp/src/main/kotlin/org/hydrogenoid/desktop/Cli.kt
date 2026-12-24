@@ -89,7 +89,7 @@ object Cli {
                 engine.setCompressor(i, inst.compressor)
                 engine.setReverb(i, inst.reverb)
             }
-            engine.setMaster(song.volume, song.masterLimiter)
+            engine.setMaster(song.volume, song.masterLimiter, song.masterMono)
             engine.setPatternSelection(listOf(0), true)
             val mode = if (!patternMode && song.sequence.isNotEmpty()) PlaybackMode.SONG else PlaybackMode.PATTERN
             return engine.render(RenderRequest(out.absolutePath, rate, format, mode, loops, tail))

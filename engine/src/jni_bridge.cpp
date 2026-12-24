@@ -191,7 +191,7 @@ ReverbParams unpackReverb(bool enabled, const std::vector<jfloat>& fv, size_t o)
 
 #define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_org_hydrogenoid_core_engine_NativeBridge_##name
 
-JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 10; }
+JNI_FN(jint, nVersion)(JNIEnv*, jclass) { return 11; }
 
 JNI_FN(jlong, nCreate)(JNIEnv*, jclass, jint sampleRate, jint bufferFrames) {
     auto* h = new Handle();
@@ -534,8 +534,8 @@ JNI_FN(void, nSetInstrumentParams)(JNIEnv* env, jclass, jlong handle, jint instr
     H(handle)->engine->setInstrumentParams(instrument, unpackParams(ints(env, intArgs), floats(env, floatArgs), 0, 0));
 }
 
-JNI_FN(void, nSetMaster)(JNIEnv*, jclass, jlong handle, jfloat volume, jboolean limiter) {
-    H(handle)->engine->setMaster(volume, limiter == JNI_TRUE);
+JNI_FN(void, nSetMaster)(JNIEnv*, jclass, jlong handle, jfloat volume, jboolean limiter, jboolean mono) {
+    H(handle)->engine->setMaster(volume, limiter == JNI_TRUE, mono == JNI_TRUE);
 }
 
 // out: per instrument [peakL, peakR, gainReductionDb], then master [L, R].

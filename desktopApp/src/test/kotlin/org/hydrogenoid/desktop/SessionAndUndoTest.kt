@@ -17,6 +17,8 @@ import org.hydrogenoid.core.model.ReverbSettings
 import org.hydrogenoid.core.model.SampleEdit
 import java.io.File
 import java.net.InetSocketAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.Charset
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
@@ -24,6 +26,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -54,6 +57,28 @@ internal class SessionAndUndoTest : ControllerFixture() {
         assertTrue(same(before, sound()), "annuler : le moteur joue encore les réglages annulés")
         onMain { repeat(3) { c.redo() } }
         assertTrue(same(changed, sound()), "rétablir : le moteur joue encore les anciens réglages")
+    }
+
+    @Test
+    fun monoOutputIsPlayedAndUndone() {
+        val c = newController()
+        onMain {
+            c.toggleNote(0, 0)
+            c.setPan(0, -1f)
+        }
+        /** Même son des deux côtés d'un WAV 16 bits : son tramage diffère de deux unités au plus. */
+        fun mono(wav: ByteArray): Boolean {
+            val samples = ByteBuffer.wrap(wav, 44, wav.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            return (0 until samples.limit() - 1 step 2).all { abs(samples[it] - samples[it + 1]) <= 2 }
+        }
+        val stereo = sound()
+        assertFalse(mono(stereo))
+        onMain { c.setMasterMono(true) }
+        assertTrue(mono(sound()), "même son des deux côtés")
+        onMain { c.setMasterVolume(c.song.volume * 0.5f) }
+        assertTrue(mono(sound()), "le volume général garde la sortie en mono")
+        onMain { repeat(2) { c.undo() } }
+        assertTrue(same(stereo, sound()), "annuler : le moteur est resté en mono")
     }
 
     @Test

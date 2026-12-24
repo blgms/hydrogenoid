@@ -372,16 +372,18 @@ void Engine::setInstrumentParams(int instrument, const InstrumentParams& p) {
     push(c);
 }
 
-void Engine::setMaster(float volume, bool limiter) {
+void Engine::setMaster(float volume, bool limiter, bool mono) {
     {
         std::lock_guard<std::mutex> lock(shadowMutex_);
         shadow_.masterVolume = volume;
         shadow_.limiter = limiter;
+        shadow_.mono = mono;
     }
     Command c;
     c.type = CommandType::SetMaster;
     c.f[0] = clampv(volume, 0.0f, 2.0f);
     c.i[0] = limiter ? 1 : 0;
+    c.i[1] = mono ? 1 : 0;
     push(c);
 }
 
@@ -737,6 +739,7 @@ void Engine::applyCommand(const Command& c) {
     case CommandType::SetMaster:
         masterVolume_ = c.f[0];
         limiter_ = c.i[0] != 0;
+        mono_ = c.i[1] != 0;
         break;
     case CommandType::Trigger: {
         PendingNote n;
@@ -1301,8 +1304,8 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
             pkL = std::max(pkL, std::fabs(vl));
             pkR = std::max(pkR, std::fabs(vr));
             if (sl != nullptr) {
-                sl[f] = vl * masterVolume_;
-                sr[f] = vr * masterVolume_;
+                sl[f] = (mono_ ? 0.5f * (vl + vr) : vl) * masterVolume_;
+                sr[f] = (mono_ ? 0.5f * (vl + vr) : vr) * masterVolume_;
             }
         }
         atomicMax(peakL_[i], pkL);
@@ -1332,6 +1335,7 @@ void Engine::processBlock(float* outL, float* outR, int frames) {
     for (int f = 0; f < frames; ++f) {
         float l = masterL_[f] * masterVolume_;
         float r = masterR_[f] * masterVolume_;
+        if (mono_) l = r = 0.5f * (l + r);
         if (hasClick) {
             l += click[f];
             r += click[f];
@@ -1471,7 +1475,7 @@ int Engine::renderToFile(const RenderOptions& o) {
     offline->setMode(o.mode);
     offline->setLoop(o.mode == PlaybackMode::Song && o.loops > 1);
     offline->setPatternSelection(sh.selection, true);
-    offline->setMaster(sh.masterVolume, sh.limiter);
+    offline->setMaster(sh.masterVolume, sh.limiter, sh.mono);
     offline->setMetronome(o.includeMetronome, sh.metronomeVolume);
     offline->setInterpolation(sh.interpolation);
     // The song (applied first) carries its own tempo and groove; the live

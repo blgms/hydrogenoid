@@ -471,8 +471,10 @@ class AppController(
             if (inst.compressor != old?.compressor) engine.setCompressor(i, inst.compressor)
             if (inst.reverb != old?.reverb) engine.setReverb(i, inst.reverb)
         }
-        engine.setMaster(s.volume, s.masterLimiter)
+        syncMaster()
     }
+
+    private fun syncMaster() = engine.setMaster(song.volume, song.masterLimiter, song.masterMono)
 
     private fun syncPlayback() {
         val st = _state.value
@@ -860,12 +862,17 @@ class AppController(
 
     fun setMasterVolume(volume: Float) {
         edit(key = "master", syncEngine = false) { it.copy(volume = volume.coerceIn(0f, 1.5f)) }
-        engine.setMaster(song.volume, song.masterLimiter)
+        syncMaster()
     }
 
     fun setMasterLimiter(on: Boolean) {
         edit(syncEngine = false) { it.copy(masterLimiter = on) }
-        engine.setMaster(song.volume, song.masterLimiter)
+        syncMaster()
+    }
+
+    fun setMasterMono(on: Boolean) {
+        edit(syncEngine = false) { it.copy(masterMono = on) }
+        syncMaster()
     }
 
     /** Écoute d'un instrument (pads, liste d'instruments). */

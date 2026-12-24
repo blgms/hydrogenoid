@@ -20,6 +20,7 @@ import java.nio.file.Files
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -93,6 +94,13 @@ class FormatsTest {
             val again = H2SongFormat.parse(H2SongFormat.write(song))
             assertEquals(song.copy(ladspaXml = ""), again.copy(ladspaXml = ""), "round trip ${f.name}")
         }
+    }
+
+    @Test
+    fun monoOutputIsKeptInTheSong() {
+        val song = H2SongFormat.parse(File(songsDir, "GM_kit_demo1.h2song").readText())
+        assertFalse("masterMono" in H2SongFormat.write(song), "écrit seulement quand il sert")
+        assertTrue(H2SongFormat.parse(H2SongFormat.write(song.copy(masterMono = true))).masterMono)
     }
 
     @Test

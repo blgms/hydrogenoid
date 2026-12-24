@@ -320,6 +320,58 @@ static void testWavRoundTripAndRender(const std::string& dir) {
     }
 }
 
+// Sortie mono : la moyenne des deux côtés, à l'écoute comme dans le fichier exporté et ses pistes.
+static void testMonoOutput(const std::string& dir) {
+    auto stereo = std::make_shared<Sample>();
+    for (int i = 0; i < 4000; ++i) {
+        stereo->left.push_back(std::sin(i * 0.05f) * 0.6f);
+        stereo->right.push_back(std::sin(i * 0.031f) * 0.3f);
+    }
+    stereo->frames = 4000;
+    stereo->sampleRate = kRate;
+    auto kit = std::make_shared<Kit>();
+    kit->instruments = {instrument("left", constant(0.5f, 4000)), instrument("wide", stereo)};
+    kit->instruments[0].mix.pan = -1.0f;
+    SongPattern p;
+    p.length = 192;
+    p.notes = {note(0, 0), note(0, 1)};
+
+    std::vector<float> l[2], r[2];
+    for (int mono = 0; mono < 2; ++mono) {
+        Engine e(kRate);
+        setupPatternMode(e, std::make_shared<Kit>(*kit), p, 120.0f);
+        e.setMaster(0.8f, false, mono == 1);
+        e.play();
+        l[mono] = render(e, 4000, &r[mono]);
+    }
+    float spread = 0.0f, worst = 0.0f;
+    for (int i = 0; i < 4000; ++i) {
+        spread = std::max(spread, std::fabs(l[0][i] - r[0][i]));
+        worst = std::max(worst, std::fabs(l[1][i] - 0.5f * (l[0][i] + r[0][i])));
+        worst = std::max(worst, std::fabs(l[1][i] - r[1][i]));
+    }
+    CHECK(spread > 0.5f, "stereo sides differ: %f", spread);
+    CHECK(worst < 1e-6f, "mono is the average of both sides: %g", worst);
+
+    Engine e(kRate);
+    setupPatternMode(e, kit, p, 120.0f);
+    e.setMaster(0.8f, true, true);
+    RenderOptions o;
+    o.path = dir + "/h2test_mono.wav";
+    o.sampleRate = kRate;
+    o.bitDepth = 32;   // no dither: both sides can be compared bit for bit
+    o.mode = PlaybackMode::Pattern;
+    o.stemsDir = dir;
+    const int rc = e.renderToFile(o);
+    CHECK(rc == 0, "mono render returned %d", rc);
+    // A stereo file with identical sides is loaded as mono.
+    for (const char* name : {"/h2test_mono.wav", "/01LEFT.WAV", "/02WIDE.WAV"}) {
+        SampleLoadError err;
+        auto s = loadSampleFile(dir + name, &err);
+        CHECK(s != nullptr && !s->isStereo(), "%s: same signal on both sides", name);
+    }
+}
+
 // Écrit un WAV PCM 16 bits exact (sans tramage), pour vérifier le stockage 16 bits.
 static void writePcm16(const std::string& path, const std::vector<int16_t>& interleaved, int channels, int rate) {
     FILE* f = std::fopen(path.c_str(), "wb");
@@ -732,6 +784,7 @@ int main(int argc, char** argv) {
     testCompressor();
     testReverbTail();
     testWavRoundTripAndRender(dir);
+    testMonoOutput(dir);
     testDiagnostics();
     testInt16Samples(dir);
     testNoDenormals();

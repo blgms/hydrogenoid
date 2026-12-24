@@ -212,6 +212,8 @@ data class Song(
     val velocityAutomation: List<Pair<Float, Float>> = emptyList(),
     /** Limiteur maître doux (extension Hydrogenoid, désactivable). */
     val masterLimiter: Boolean = true,
+    /** Sortie mono : gauche et droite additionnées (extension Hydrogenoid). */
+    val masterMono: Boolean = false,
     /** Sections conservées telles quelles pour la réécriture (effets LADSPA). */
     val ladspaXml: String = "",
 ) {

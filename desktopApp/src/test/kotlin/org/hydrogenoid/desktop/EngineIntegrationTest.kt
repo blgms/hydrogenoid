@@ -69,7 +69,7 @@ class EngineIntegrationTest {
             assertEquals(emptyList(), report.missingSamples, "échantillons manquants")
             assertTrue(report.loadedLayers >= song.instruments.size, "couches chargées : ${report.loadedLayers}")
             engine.loadSong(song)
-            engine.setMaster(song.volume, true)
+            engine.setMaster(song.volume, true, mono = false)
             song.instruments.forEachIndexed { i, inst -> engine.setMix(i, inst.volume, inst.pan, inst.isMuted, inst.isSoloed) }
             val out = File.createTempFile("render", ".wav")
             val rc = engine.render(RenderRequest(out.absolutePath, rate, format, PlaybackMode.SONG, tailSeconds = 0f))
@@ -123,7 +123,7 @@ class EngineIntegrationTest {
 
     @Test
     fun nativeLibraryAnswers() {
-        assertEquals(10, NativeBridge.nVersion())
+        assertEquals(11, NativeBridge.nVersion())
     }
 
     @Test

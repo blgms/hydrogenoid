@@ -124,6 +124,7 @@ private fun MasterStrip(controller: AppController, state: AppState, meters: Mete
         }
         Text(formatDb(song.volume), fontSize = 11.sp, color = H2Colors.textDim)
         ToggleButton("Limiteur", song.masterLimiter, { controller.setMasterLimiter(!song.masterLimiter) }, minWidth = 120.dp)
+        ToggleButton("Mono", song.masterMono, { controller.setMasterMono(!song.masterMono) }, minWidth = 120.dp)
         HorizontalDivider(color = H2Colors.dark)
         Text("Groove", fontSize = 12.sp, color = H2Colors.textDim)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
