@@ -896,3 +896,14 @@ Vu en ouvrant la vraie fenêtre de la 0.8.2 dans un conteneur Ubuntu 24.04, pour
   refuse un paquet qui exige plus que la glibc 2.38.
 - **Vérifié** : la bibliothèque publiée ne se charge ni sur Ubuntu 24.04, ni sur Debian 13, ni sur Fedora 43 ; le
   nouveau paquet y passe son autotest (`--selftest`). Ubuntu 22.04 et Debian 12 restent trop anciennes, comme avant.
+
+---
+
+## 2026-12-24 — Version 0.8.3
+
+> oui […]
+
+- Version **0.8.3** (versionCode 25), pour Android, Linux et Windows : la sortie audio débranchée et le paquet
+  Linux utilisable dès la glibc 2.38. Java du paquet Windows : 21.0.13.1+2, toujours le plus récent des
+  Temurin 21.
+- L'APK est signé par la CI avec la même clé que la 0.8.2.

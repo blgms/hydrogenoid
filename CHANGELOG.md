@@ -5,7 +5,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
-## [Non publié]
+## [0.8.3] - 2026-12-24
+
+Deux défauts de la version PC. L'appli Android ne change pas ; elle s'installe par-dessus la 0.8.2, sans
+rien perdre.
 
 ### Corrigé
 
