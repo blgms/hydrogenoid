@@ -3,6 +3,7 @@ package org.hydrogenoid.desktop
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.asCoroutineDispatcher
 import org.hydrogenoid.core.app.ExportSettings
+import org.hydrogenoid.core.app.MidiDeviceInfo
 import org.hydrogenoid.core.app.OnlineKit
 import org.hydrogenoid.core.app.RecorderNames
 import org.hydrogenoid.core.engine.RenderRequest
@@ -11,6 +12,8 @@ import org.hydrogenoid.core.format.H2SongFormat
 import org.hydrogenoid.core.io.HttpOnlineKitService
 import org.hydrogenoid.core.io.LocalFileSource
 import org.hydrogenoid.core.model.CompressorSettings
+import org.hydrogenoid.core.model.Note
+import org.hydrogenoid.core.model.Pattern
 import org.hydrogenoid.core.model.PatternModeKind
 import org.hydrogenoid.core.model.PlaybackMode
 import org.hydrogenoid.core.model.ReverbSettings
@@ -31,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -134,6 +138,71 @@ internal class SessionAndUndoTest : ControllerFixture() {
         onMain { c.undo() }
         assertEquals(setOf<String?>("B", "C"), stacked(), "déplacement annulé")
         assertEquals(setOf<String?>("B", "C"), played(), "déplacement annulé")
+    }
+
+    @Test
+    fun virtualPatternsArePlayedLikeStackedOnes() {
+        val c = newController()
+        val a = Pattern("A", length = 96, notes = listOf(Note(0, c.song.instruments[0].id)))
+        val b = Pattern("B", notes = listOf(Note(48, c.song.instruments[2].id), Note(144, c.song.instruments[2].id)))
+        fun open(name: String, virtual: Map<String, List<String>>) {
+            val xml = H2SongFormat.write(c.song.copy(name = name, patterns = listOf(a, b), sequence = listOf(listOf(0)), virtualPatterns = virtual))
+            onMain { c.openSong(BytesSource("$name.h2song", xml.toByteArray())) }
+            waitFor("$name ouverte") { c.song.name == name && c.state.value.busy == null }
+        }
+        open("Seul", emptyMap())
+        val alone = sound()
+        onMain {
+            c.setPatternModeKind(PatternModeKind.STACKED)
+            c.toggleStacked(1)
+        }
+        val stacked = sound()
+        assertFalse(same(alone, stacked), "B s'entend")
+        open("Virtuel", mapOf("A" to listOf("B")))
+        assertTrue(same(stacked, sound()), "mode pattern : A avec B virtuel = A et B empilés")
+        // Autre pattern choisi, puis virtuel annulé avec le nom qui le portait : le moteur suit.
+        onMain { c.selectPattern(1) }
+        assertEquals(listOf(1), engine.selection)
+        onMain { c.selectPattern(0) }
+        assertEquals(setOf(0, 1), engine.selection.toSet())
+        onMain { c.deletePattern(1) }
+        assertEquals(listOf(0), engine.selection)
+    }
+
+    @Test
+    fun aSmallerKitKeepsTheNotesAndSaysSo() {
+        val c = newController()
+        val big = c.song.instruments.size
+        val small = c.state.value.kits.first { it.name != c.song.instruments.first().drumkitName && it.instrumentCount < big }
+        onMain { for (i in 0 until big) c.toggleNote(i, 0) }
+        val notes = c.song.patterns.first().notes
+        val messages = mutableListOf<String>()
+        onMain { c.loadKit(small) }
+        waitFor("petit kit chargé") {
+            c.state.value.message?.let { if (it !in messages) messages += it }
+            c.state.value.busy == null && messages.any { small.name in it }
+        }
+        assertEquals(notes, c.song.patterns.first().notes)
+        assertEquals(big, c.song.instruments.size)
+        assertEquals(emptyList(), c.state.value.missingSamples, "les sons gardés sont chargés")
+        val kept = big - small.instrumentCount
+        assertTrue(messages.any { "$kept instruments de l'ancien kit" in it }, "messages : $messages")
+    }
+
+    @Test
+    fun aDeviceDisconnectedByHandComesBackWhenPluggedAgain() {
+        // Sur PC, un appareil retrouve le même identifiant à chaque branchement.
+        val c = newController()
+        val dr101 = MidiDeviceInfo("DR-101|MIDI 1|Swissonic", "DR-101 MIDI 1", "Swissonic")
+        val other = MidiDeviceInfo("Midi Through|0", "Midi Through", virtual = true)
+        onMain { platform.plug(dr101) }
+        waitFor("connectée") { c.state.value.midiConnected == dr101.name }
+        onMain { c.disconnectMidi() }
+        onMain { platform.plug(other); platform.unplug(other.id) }
+        assertNull(c.state.value.midiConnected, "déconnectée à la main et toujours branchée : elle le reste")
+        onMain { platform.unplug(dr101.id) }
+        onMain { platform.plug(dr101) }
+        assertEquals(dr101.name, c.state.value.midiConnected, "débranchée puis rebranchée")
     }
 
     @Test

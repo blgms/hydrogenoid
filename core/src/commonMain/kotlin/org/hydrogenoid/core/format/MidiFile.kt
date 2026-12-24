@@ -292,7 +292,7 @@ object MidiSongConverter {
 
     /**
      * Exporte la chanson (mode chanson : la séquence ; mode pattern : les
-     * patterns sélectionnés, [loops] fois) en MIDI standard.
+     * patterns sélectionnés, [loops] fois) en MIDI standard, patterns virtuels compris.
      * [multiTrack] : format 1 avec une piste par instrument, sinon format 0.
      */
     fun export(song: Song, multiTrack: Boolean, mode: PlaybackMode = PlaybackMode.SONG,
@@ -310,7 +310,7 @@ object MidiSongConverter {
         var columnStart = 0L
         var lastSignature: Pair<Int, Int>? = null
         for ((columnIndex, column) in columns.withIndex()) {
-            val patterns = column.mapNotNull { song.patterns.getOrNull(it) }
+            val patterns = song.playedPatterns(column).mapNotNull { song.patterns.getOrNull(it) }
             val columnLength = patterns.maxOfOrNull { it.length } ?: TICKS_PER_BAR
             val signature = patterns.maxByOrNull { it.length }?.let { it.numerator to it.denominator } ?: (4 to 4)
             if (signature != lastSignature) {

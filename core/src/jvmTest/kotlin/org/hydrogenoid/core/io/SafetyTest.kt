@@ -115,6 +115,39 @@ class SafetyTest {
     }
 
     @Test
+    fun aLinkedKitIsRemovedWithoutTouchingTheRealFolder() {
+        // Kits gardés ailleurs (ceux d'Hydrogen, un autre disque) et montrés ici par un lien symbolique.
+        val kits = File(root, "drumkits").apply { mkdirs() }
+        val xml = File("src/jvmTest/resources/hydrogen-tests/kits/kit-1.2.3/drumkit.xml").readText()
+        val real = File(root, "ailleurs/Legacy-1.2.3").apply { mkdirs() }
+        File(real, "drumkit.xml").writeText(xml)
+        File(real, "sons").mkdirs()
+        File(real, "sons/kick.wav").writeText("précieux")
+        fun link(at: File, to: File) = Files.createSymbolicLink(at.toPath(), to.toPath())
+        fun check(what: String) = assertEquals("précieux", File(real, "sons/kick.wav").takeIf { it.isFile }?.readText(), what)
+
+        val linked = File(kits, "Legacy-1.2.3").also { link(it, real) }
+        val repository = FileKitRepository(kits)
+        assertTrue(repository.delete(repository.list().single()), "le lien se supprime")
+        check("kit supprimé")
+        assertTrue(!Files.isSymbolicLink(linked.toPath()) && repository.list().isEmpty(), "le lien est parti")
+
+        // Réinstallé par-dessus un lien : le nouveau kit prend la place du lien.
+        link(linked, real)
+        val archive = File(root, "kit.zip").apply { writeBytes(zip(mapOf("kit/drumkit.xml" to xml.toByteArray()))) }
+        repository.install(LocalFileSource(archive))
+        check("kit réinstallé")
+        assertTrue(!Files.isSymbolicLink(linked.toPath()) && File(linked, "drumkit.xml").isFile, "le nouveau kit est un vrai dossier")
+
+        // Lien rangé dans un vrai kit, et lien vers un dossier disparu.
+        link(File(linked, "sons"), File(real, "sons"))
+        link(File(linked, "vieux"), File(root, "disparu"))
+        assertTrue(repository.delete(repository.list().single()), "kit contenant des liens")
+        check("kit contenant un lien")
+        assertTrue(!linked.exists(), "dossier du kit")
+    }
+
+    @Test
     fun anAbsurdlyLongMidiFileIsRefused() {
         // Fichier abîmé : une seule note, à 268 millions de noires du début.
         val midi = "4d546864 00000006 0000 0001 0001  4d54726b 0000000f  ffffff7f 992464 60892400 00ff2f00"

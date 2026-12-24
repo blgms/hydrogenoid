@@ -121,6 +121,7 @@ interface AudioEngine {
     fun setMode(mode: PlaybackMode)
     fun setBpm(bpm: Float)
     fun setLoop(loop: Boolean)
+    /** Mode pattern : patterns joués ensemble, virtuels compris (`Song.playedPatterns`). */
     fun setPatternSelection(patterns: List<Int>, immediate: Boolean)
     fun setMetronome(enabled: Boolean, volume: Float)
     fun setGroove(swing: Float, humanizeTime: Float, humanizeVelocity: Float)

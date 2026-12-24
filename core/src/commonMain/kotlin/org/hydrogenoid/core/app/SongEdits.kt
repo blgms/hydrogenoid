@@ -255,6 +255,9 @@ object SongEdits {
      * Remplace le kit de la chanson. Comme Hydrogen 1.2, les notes gardent
      * l'identifiant de leur instrument : le n-ième instrument du nouveau kit
      * reprend les notes du n-ième de l'ancien (mixage et effets conservés).
+     * Nouveau kit plus petit : les instruments en trop restent, avec leurs sons,
+     * jusqu'au dernier qui a des notes (« Keep instruments » d'Hydrogen). Chacun
+     * garde ainsi son rang, que reprendra un kit plus grand.
      */
     fun replaceKit(song: Song, kit: Drumkit): Song {
         val oldIds = song.instruments.map { it.id }
@@ -273,11 +276,16 @@ object SongEdits {
         val fixed = newInstruments.mapIndexed { i, inst ->
             if (i < oldIds.size) inst else inst.copy(id = nextId++)
         }
-        val validIds = fixed.map { it.id }.toSet()
+        val written = song.patterns.flatMapTo(HashSet()) { p -> p.notes.map { it.instrumentId } }
+        val kept = song.instruments.drop(kit.instruments.size).dropLastWhile { it.id !in written }
+        val instruments = fixed + kept
+        // Volumes de composants : ceux du kit, et ceux qu'il n'a pas mais dont se servent les instruments gardés.
+        val missing = kept.flatMap { it.components }.map { it.componentId }.toSet() - kit.components.map { it.id }.toSet()
+        val validIds = instruments.map { it.id }.toSet()
         val patterns = song.patterns.map { p -> p.copy(notes = p.notes.filter { it.instrumentId in validIds }) }
         return song.copy(
-            instruments = fixed,
-            components = kit.components,
+            instruments = instruments,
+            components = kit.components + song.components.filter { it.id in missing },
             patterns = patterns,
             lastLoadedDrumkitName = kit.name,
             lastLoadedDrumkitPath = kit.directory,

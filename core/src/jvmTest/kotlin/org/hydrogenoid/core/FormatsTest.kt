@@ -10,8 +10,12 @@ import org.hydrogenoid.core.format.NoteKey
 import org.hydrogenoid.core.format.panToLR
 import org.hydrogenoid.core.format.ratioPan
 import org.hydrogenoid.core.io.KitArchives
+import org.hydrogenoid.core.model.Instrument
+import org.hydrogenoid.core.model.Note
+import org.hydrogenoid.core.model.Pattern
 import org.hydrogenoid.core.model.PlaybackMode
 import org.hydrogenoid.core.model.SampleSelection
+import org.hydrogenoid.core.model.Song
 import org.hydrogenoid.core.xml.XmlElement
 import org.hydrogenoid.core.xml.XmlParser
 import java.io.ByteArrayOutputStream
@@ -212,6 +216,27 @@ class FormatsTest {
         }
         // Les mesures identiques partagent un pattern.
         assertTrue(imported.song.patterns.size <= song.sequence.size)
+    }
+
+    @Test
+    fun virtualPatternsCountInTheSongAndItsMidiFile() {
+        // « A » déclenche « B », plus long, qui déclenche « C » ; « C » déclenche « A » (boucle sans fin sinon).
+        val kick = Instrument(id = 0, name = "Kick", midiOutNote = 36)
+        fun pattern(name: String, length: Int, position: Int) = Pattern(name, length = length, notes = listOf(Note(position, 0)))
+        val song = H2SongFormat.parse(H2SongFormat.write(Song(
+            instruments = listOf(kick),
+            patterns = listOf(pattern("A", 96, 0), pattern("B", 384, 48), pattern("C", 192, 100), pattern("D", 192, 12)),
+            sequence = listOf(listOf(0), listOf(3), emptyList()),
+            virtualPatterns = mapOf("A" to listOf("B"), "B" to listOf("C"), "C" to listOf("A", "disparu")),
+        )))
+        assertEquals(listOf(384, 192, 192), song.sequence.indices.map(song::columnLength))
+        assertEquals(768L, song.lengthInTicks)
+        fun ticks(mode: PlaybackMode, selection: List<Int> = emptyList(), loops: Int = 1) =
+            MidiFileReader.read(MidiSongConverter.export(song, multiTrack = true, mode, selection, loops))
+                .tracks.flatMap { it.events }.filter { it.isNoteOn }.map { (it.tick / 4).toInt() }.sorted()
+        assertEquals(listOf(0, 48, 100, 384 + 12), ticks(PlaybackMode.SONG))
+        assertEquals(listOf(0, 48, 100, 384, 384 + 48, 384 + 100), ticks(PlaybackMode.PATTERN, listOf(0), loops = 2))
+        assertEquals(listOf(12), ticks(PlaybackMode.PATTERN, listOf(3)))
     }
 
     @Test

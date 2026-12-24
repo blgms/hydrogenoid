@@ -322,9 +322,10 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier = th
 
 /** Indique si le pattern sélectionné est en train de jouer (pour la tête de lecture). */
 private fun isPatternPlaying(state: AppState, playingColumn: Int, mode: PlaybackMode): Boolean {
-    if (mode == PlaybackMode.SONG) return state.song.sequence.getOrNull(playingColumn)?.contains(state.selectedPattern) == true
-    return if (state.song.patternModeKind == PatternModeKind.STACKED && state.stackedPatterns.isNotEmpty()) {
-        state.selectedPattern in state.stackedPatterns
+    val song = state.song
+    if (mode == PlaybackMode.SONG) return state.selectedPattern in song.playedPatterns(song.sequence.getOrNull(playingColumn).orEmpty())
+    return if (song.patternModeKind == PatternModeKind.STACKED && state.stackedPatterns.isNotEmpty()) {
+        state.selectedPattern in song.playedPatterns(state.stackedPatterns.toList())
     } else true
 }
 

@@ -101,8 +101,8 @@ class FileKitRepository(
             val kit = DrumkitFormat.parse(File(kitDir, DRUMKIT_XML).readText(), kitDir.absolutePath)
             val target = File(userKitsDir, safeName(kit.name))
             // Jamais de suppression hors du dossier des kits, quel que soit le nom lu dans l'archive.
-            require(target.canonicalFile.parentFile == userKitsDir.canonicalFile) { "Nom de kit invalide : « ${kit.name} »" }
-            if (target.exists()) target.deleteRecursively()
+            require(target.absoluteFile.normalize().parentFile == userKitsDir.absoluteFile.normalize()) { "Nom de kit invalide : « ${kit.name} »" }
+            deleteTree(target)
             if (!kitDir.renameTo(target)) {
                 kitDir.copyRecursively(target, overwrite = true)
             }
@@ -112,7 +112,7 @@ class FileKitRepository(
                 directory = target.absolutePath, instrumentCount = kit.instruments.size, readOnly = false,
             )
         } finally {
-            staging.deleteRecursively()
+            deleteTree(staging)
         }
     }
 
@@ -124,7 +124,7 @@ class FileKitRepository(
         val parent = dir.parentFile?.canonicalFile
         if (parent == null || !parent.startsWith(root)) return false
         cache = null
-        val deleted = dir.deleteRecursively()
+        val deleted = deleteTree(dir)
         // Kit rangé plus bas : les dossiers devenus vides partent avec lui (delete refuse les autres).
         var folder: File? = parent
         while (folder != null && folder != root && folder.delete()) folder = folder.parentFile
@@ -209,8 +209,21 @@ internal fun deleteLeftovers(parent: File, prefix: String) {
     val limit = System.currentTimeMillis() - 24 * 3600 * 1000L
     parent.listFiles { f -> f.isDirectory && f.name.startsWith(prefix) }?.forEach { dir ->
         val started = dir.name.removePrefix(prefix).toLongOrNull()
-        if (started != null && started < limit) dir.deleteRecursively()
+        if (started != null && started < limit) deleteTree(dir)
     }
+}
+
+/**
+ * Efface [file] et ce qu'il contient, sans jamais suivre un lien symbolique : seul le lien part, pas ce qu'il
+ * montre (`File.deleteRecursively` vidait le vrai dossier). Vrai s'il n'en reste rien.
+ */
+internal fun deleteTree(file: File): Boolean {
+    if (file.delete()) return true   // un fichier, un dossier vide, ou un lien
+    val parent = file.absoluteFile.parentFile?.canonicalFile ?: return false
+    val here = File(parent, file.name)
+    if (here.canonicalFile != here) return false   // un lien que le système refuse de retirer
+    file.listFiles()?.forEach(::deleteTree)
+    return file.delete() || !file.exists()
 }
 
 /** Stockage dans un dossier de données de l'application. */
@@ -225,7 +238,7 @@ class FileStorage(private val root: File, cacheDir: File? = null) : Storage {
     override fun readBytes(path: String): ByteArray = File(path).readBytes()
     override fun writeBytes(path: String, bytes: ByteArray) = atomicWrite(File(path)) { it.writeBytes(bytes) }
     override fun exists(path: String): Boolean = File(path).exists()
-    override fun delete(path: String): Boolean = File(path).let { if (it.isDirectory) it.deleteRecursively() else it.delete() }
+    override fun delete(path: String): Boolean = File(path).let { if (it.isDirectory) deleteTree(it) else it.delete() }
     override fun mkdirs(path: String) { File(path).mkdirs() }
 
     override fun list(dir: String, extensions: Set<String>): List<String> =

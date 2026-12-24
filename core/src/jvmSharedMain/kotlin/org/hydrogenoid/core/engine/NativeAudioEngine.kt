@@ -158,18 +158,9 @@ class NativeAudioEngine(requestedSampleRate: Int, bufferFrames: Int = 0) : Audio
                 BooleanArray(n) { notes[it].noteOff },
             )
         }
-        val nameToIndex = song.patterns.withIndex().associate { it.value.name to it.index }
         for ((column, patterns) in song.sequence.withIndex()) {
-            // Patterns virtuels d'Hydrogen : un pattern peut en déclencher d'autres.
-            val expanded = LinkedHashSet<Int>()
-            fun add(index: Int, depth: Int) {
-                if (depth > 8 || !expanded.add(index)) return
-                val name = song.patterns.getOrNull(index)?.name ?: return
-                song.virtualPatterns[name]?.forEach { v -> nameToIndex[v]?.let { add(it, depth + 1) } }
-            }
-            patterns.forEach { add(it, 0) }
             val marker = if (song.isTimelineActivated) song.tempoMarkers.lastOrNull { it.column == column }?.bpm ?: 0f else 0f
-            NativeBridge.nSongAddColumn(builder, expanded.toIntArray(), marker)
+            NativeBridge.nSongAddColumn(builder, song.playedPatterns(patterns).toIntArray(), marker)
         }
         NativeBridge.nSongCommit(h, builder)
     }

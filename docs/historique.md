@@ -797,3 +797,37 @@ ne relisait pas ses patterns.
 - Version **0.8.1** (versionCode 23), pour Android, Linux et Windows : la reprise des patterns de blgms, les
   messages de nouveau visibles et les kits rangés dans un sous-dossier.
 - L'APK est signé par la CI avec la même clé que la 0.8.0 : il s'installe par-dessus, sans rien perdre.
+
+---
+
+## 2026-12-24 — Relecture de tout le code
+
+> relis aussi tout le code […]
+
+Tout le code a été relu, sauf les bibliothèques d'autres auteurs. Sept défauts trouvés, reproduits avant
+d'être annoncés, puis corrigés avec ton accord ; deux de plus vus en corrigeant le premier.
+
+- **Modification pendant la lecture** : le moteur met les notes en file d'attente un peu en avance, et
+  swing, avance, retard et humanisation les écartent de leur place. Renvoyer la chanson vidait la file :
+  une note en retard, pas encore jouée, se perdait ; une note en avance, déjà jouée, revenait. Pour une
+  modification toutes les demi-secondes, 60 frappes sur 65 avec un retard de 0,8, 69 avec une avance. La
+  file garde maintenant les premières et se souvient des secondes (`Engine::restartQueue`) : au test, une
+  modification à chaque bloc audio donne les mêmes frappes, à une trame près. La même remise à zéro
+  coupait les clics d'un décompte.
+- **Vu en le corrigeant** : en boucle, la position compte les tours déjà joués ; une longueur différente
+  la plaçait donc ailleurs dans la chanson. Elle repart du tour en cours.
+- **Patterns virtuels** : seule la conversion pour le moteur les dépliait, en mode chanson. C'est
+  maintenant `Song.playedPatterns`, dont se servent aussi le mode pattern, l'export MIDI et la longueur
+  des colonnes.
+- **Kit plus petit** : l'écran et le guide promettaient que les notes étaient gardées. Hydrogen demande
+  s'il faut garder les instruments en trop ; ici, ils restent d'office, avec leurs sons, jusqu'au dernier
+  qui a des notes : chacun garde son rang, et un kit plus grand rend à chaque note son instrument. ↶
+  revient à l'ancien kit.
+- **Lien symbolique** : `File.deleteRecursively` le suit. `deleteTree` essaie d'abord de supprimer le lien
+  lui-même, et ne passe jamais au travers.
+- **Vérifié** : chaque test ajouté échoue sans sa correction ; moteur sous AddressSanitizer et
+  ThreadSanitizer, sans alerte (18 avant pour un export pendant la lecture) ; les 80 exports WAV et les
+  20 exports MIDI des chansons du dépôt sont identiques à l'octet près avant et après.
+- **Vu et laissé** : sur PC, si la sortie audio choisie est débranchée pendant la lecture, le son ne repart
+  sans doute pas tout seul (vu dans le code, pas essayé).
+- Pas de nouvelle version.

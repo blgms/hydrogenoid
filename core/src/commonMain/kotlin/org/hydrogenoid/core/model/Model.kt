@@ -221,9 +221,25 @@ data class Song(
 
     fun patternIndex(name: String): Int = patterns.indexOfFirst { it.name == name }
 
-    /** Longueur d'une colonne : le plus long pattern joué (une mesure si vide). */
+    /**
+     * Patterns joués par [indices] (une colonne de la séquence, ou la sélection du mode pattern) :
+     * ceux-là et leurs patterns virtuels, qui peuvent en avoir à leur tour ; chacun une seule fois.
+     */
+    fun playedPatterns(indices: List<Int>): List<Int> {
+        if (virtualPatterns.isEmpty()) return indices
+        val played = LinkedHashSet<Int>()
+        val waiting = ArrayDeque(indices)
+        while (waiting.isNotEmpty()) {
+            val index = waiting.removeFirst()
+            val pattern = patterns.getOrNull(index) ?: continue
+            if (played.add(index)) waiting.addAll(0, virtualPatterns[pattern.name].orEmpty().map(::patternIndex))
+        }
+        return played.toList()
+    }
+
+    /** Longueur d'une colonne : le plus long pattern joué, virtuels compris (une mesure si vide). */
     fun columnLength(column: Int): Int =
-        sequence.getOrNull(column)?.mapNotNull { patterns.getOrNull(it)?.length }?.maxOrNull() ?: TICKS_PER_BAR
+        playedPatterns(sequence.getOrNull(column).orEmpty()).mapNotNull { patterns.getOrNull(it)?.length }.maxOrNull() ?: TICKS_PER_BAR
 
     val lengthInTicks: Long get() = sequence.indices.sumOf { columnLength(it).toLong() }
 }

@@ -171,7 +171,10 @@ Onglet **Kit** :
 - **Importer .h2drumkit / .zip** : les kits d'Hydrogen s'importent tels quels (WAV, FLAC, OGG,
   AIFF). **Importer un dossier** : un dossier contenant un `drumkit.xml`.
 - **Charger** remplace les sons de la chanson ; les notes sont gardées (le 1er instrument du
-  nouveau kit reprend les notes du 1er de l'ancien, etc.).
+  nouveau kit reprend les notes du 1er de l'ancien, etc.). Si le nouveau kit a moins d'instruments,
+  ceux de l'ancien qui dépassent restent, avec leurs sons, jusqu'au dernier qui a des notes. Pour les
+  retirer, effacez leurs lignes (**Effacer la ligne**, dans chaque pattern), puis chargez le kit à
+  nouveau.
 - **Exporter** crée un `.h2drumkit` réutilisable dans Hydrogen.
 - **Kits en ligne d'hydrogen-music.org…** (aussi dans le menu ☰) : la liste des kits publiés
   par le projet Hydrogen (une cinquantaine : acoustiques, boîtes à rythmes Roland/Boss, électro…),
@@ -201,7 +204,7 @@ Onglet **Kit** :
 - **Enregistrer** : dans l'application. **Exporter le .h2song…** : pour l'ouvrir dans Hydrogen
   sur PC (format 1.2.7).
 - **Exporter en MIDI…** : une piste par instrument, notes de batterie General MIDI sur le canal 10
-  (note MIDI de chaque instrument), tempo et changements de tempo inclus.
+  (note MIDI de chaque instrument), tempo, changements de tempo et patterns virtuels inclus.
 - **Importer un fichier MIDI…** : chaque mesure devient un pattern, les mesures identiques
   partagent le même pattern ; les notes sont associées aux instruments par leur note MIDI, puis
   par leur nom (kick, snare, hat…). Les notes sans instrument sont signalées.
@@ -330,6 +333,8 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 - Les effets LADSPA d'Hydrogen ne sont pas joués (remplacés par le compresseur et la réverb par
   piste). L'automation de vélocité du mode chanson est jouée et exportée (WAV, MIDI) comme dans
   Hydrogen, mais pas encore modifiable dans l'interface.
+- Les patterns virtuels d'Hydrogen (un pattern qui en déclenche d'autres) sont joués et exportés, mais
+  ne se modifient pas encore dans l'interface.
 - Les composants multiples par instrument (Hydrogen 1.x) sont joués ensemble avec leurs volumes ;
   ces volumes ne sont pas encore réglables dans l'interface.
 - DR-101 : ses boutons et potentiomètres (tempo, volume, Start/Stop) n'envoient pas de MIDI ; seuls

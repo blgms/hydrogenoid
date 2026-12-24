@@ -494,12 +494,14 @@ class AppController(
         syncSelection(immediate = true)
     }
 
-    private fun playingSelection(st: AppState = _state.value): List<Int> =
-        if (st.song.patternModeKind == PatternModeKind.STACKED && st.stackedPatterns.isNotEmpty()) {
+    private fun playingSelection(st: AppState = _state.value): List<Int> {
+        val chosen = if (st.song.patternModeKind == PatternModeKind.STACKED && st.stackedPatterns.isNotEmpty()) {
             st.stackedPatterns.filter { it in st.song.patterns.indices }.sorted()
         } else {
             listOf(st.selectedPattern).filter { it in st.song.patterns.indices }
         }
+        return st.song.playedPatterns(chosen)
+    }
 
     private fun syncSelection(immediate: Boolean) {
         engine.setPatternSelection(playingSelection(), immediate)
@@ -1204,12 +1206,12 @@ class AppController(
      */
     fun refreshMidiInputs() {
         if (disposed) return
-        val inputs = runCatching { platform.midiInputs() }.getOrElse {
-            Log.w("midi", "Liste des entrées MIDI illisible", it)
-            emptyList()
-        }
+        val listed = runCatching { platform.midiInputs() }.onFailure { Log.w("midi", "Liste des entrées MIDI illisible", it) }
+        val inputs = listed.getOrDefault(emptyList())
         val previous = knownMidiIds
         val ids = inputs.map { it.id }.toSet()
+        // Débranché depuis : à son retour, il se reconnecte (sur PC, il retrouve le même identifiant).
+        if (listed.isSuccess) autoConnectSuppressed = autoConnectSuppressed intersect ids
         if (previous == null || ids != previous) {
             Log.i(
                 "midi",
@@ -1401,9 +1403,14 @@ class AppController(
                 return@launch
             }
             edit(syncEngine = false) { SongEdits.replaceKit(it, drumkit) }
+            val keptNote = when (val kept = song.instruments.size - drumkit.instruments.size) {
+                0 -> ""
+                1 -> " 1 instrument de l'ancien kit est gardé, avec ses notes."
+                else -> " $kept instruments de l'ancien kit sont gardés, avec leurs notes."
+            }
             reloadInstruments()
             syncSong()
-            message("Kit « ${drumkit.name} » chargé (${drumkit.instruments.size} instruments).")
+            message("Kit « ${drumkit.name} » chargé (${drumkit.instruments.size} instruments).$keptNote")
         }
     }
 

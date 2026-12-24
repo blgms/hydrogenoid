@@ -1,5 +1,6 @@
 package org.hydrogenoid.core.app
 
+import org.hydrogenoid.core.model.Drumkit
 import org.hydrogenoid.core.model.DrumkitComponent
 import org.hydrogenoid.core.model.Instrument
 import org.hydrogenoid.core.model.InstrumentComponent
@@ -59,6 +60,35 @@ class EditsTest {
         // Repères en désordre dans un fichier : remis en ordre.
         val saved = SampleMarkers.toSave(SampleEdit(startFrame = 900, loopFrame = 100, endFrame = 500), 1000)!!
         assertEquals(Triple(500, 500, 500), Triple(saved.startFrame, saved.loopFrame, saved.endFrame))
+    }
+
+    @Test
+    fun aSmallerKitLosesNoNote() {
+        fun kit(name: String, size: Int, components: List<DrumkitComponent>) = Drumkit(
+            name = name, directory = "/kits/$name", components = components,
+            instruments = List(size) { i ->
+                Instrument(id = i, name = "$name $i", components = components.map { InstrumentComponent(componentId = it.id, layers = listOf(Layer("$i.wav"))) })
+            },
+        )
+        val big = kit("Grand", 6, listOf(DrumkitComponent(id = 0), DrumkitComponent(id = 1, volume = 0.4f), DrumkitComponent(id = 2)))
+        val small = kit("Petit", 2, listOf(DrumkitComponent(id = 0, volume = 0.9f)))
+        val empty = SongEdits.newSong(big)
+        // Notes sur les instruments 0 et 3 : le 2 reste pour que le 3 garde son rang, 4 et 5 partent.
+        val written = SongEdits.replacePattern(empty, 0, listOf(0, 3).fold(empty.patterns[0]) { p, i -> SongEdits.toggleNote(p, i * 12, i) })
+        val after = SongEdits.replaceKit(written, small)
+        assertEquals(written.patterns, after.patterns, "notes")
+        assertEquals(listOf("Petit 0", "Petit 1", "Grand 2", "Grand 3"), after.instruments.map { it.name })
+        assertEquals(listOf(0, 1, 2, 3), after.instruments.map { it.id })
+        assertEquals(listOf("Petit", "Petit", "Grand", "Grand"), after.instruments.map { it.drumkitName })
+        assertEquals("/kits/Grand", after.instruments.last().drumkitPath, "sons d'avant")
+        assertEquals(listOf(0 to 0.9f, 1 to 0.4f, 2 to 1f), after.components.map { it.id to it.volume }, "volumes des composants gardés")
+        // Encore une fois : rien ne s'ajoute. Kit de nouveau assez grand : chaque note retrouve son instrument.
+        assertEquals(after, SongEdits.replaceKit(after, small))
+        val back = SongEdits.replaceKit(after, big)
+        assertEquals(List(6) { "Grand $it" }, back.instruments.map { it.name })
+        assertEquals(listOf("Grand 0", "Grand 3"), back.patterns[0].notes.map { n -> back.instruments.first { it.id == n.instrumentId }.name })
+        // Sans aucune note : l'ancien kit part en entier.
+        assertEquals(small.instruments.map { it.name }, SongEdits.replaceKit(empty, small).instruments.map { it.name })
     }
 
     @Test

@@ -5,6 +5,34 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
+## [Non publié]
+
+Défauts trouvés en relisant tout le code, chacun reproduit puis couvert par un test.
+
+### Corrigé
+
+- **Notes perdues ou jouées deux fois** quand la chanson est modifiée pendant la lecture (note posée,
+  annulation, frappe enregistrée) et que des notes sont décalées de la grille : swing, avance, retard,
+  humanisation du temps. Pendant un décompte, une modification n'en coupe plus les clics.
+- **Chanson en boucle** : ajouter ou retirer une colonne pendant la lecture ne fait plus sauter la
+  lecture à un autre endroit.
+- **Patterns virtuels** des chansons d'Hydrogen : ils sont aussi joués en mode pattern, présents dans
+  l'export MIDI (et `--to-midi`) et comptés dans la longueur des colonnes. Seule la lecture en mode
+  chanson en tenait compte.
+- **Kit plus petit** : le charger effaçait sans le dire les notes des instruments en trop. Ces
+  instruments restent maintenant, avec leurs sons, jusqu'au dernier qui a des notes, et le message le
+  précise.
+- **Kit montré par un lien symbolique** : le supprimer vidait le vrai dossier. Seul le lien part.
+- PC : un appareil MIDI **déconnecté à la main** se reconnecte tout seul une fois débranché puis
+  rebranché.
+- Horloge MIDI, mode pattern : après un changement de position suivi de Continue, la boucle repart
+  aussitôt, au lieu de rester muette aussi longtemps qu'on avait joué avant.
+- **Export pendant la lecture** : il travaille sur sa copie de la chanson, sans toucher à celle qui joue.
+
+### Modifié
+
+- Tests : 6 de plus (112 en tout), et le double de vérifications pour le moteur (204).
+
 ## [0.8.1] - 2026-12-24
 
 Les messages de l'appli s'affichent enfin, et les patterns faits avec l'appli de blgms sont repris à la
