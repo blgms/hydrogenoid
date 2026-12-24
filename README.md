@@ -13,7 +13,7 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
 - **Éditeur d'échantillon** comme celui d'Hydrogen : début, fin, boucles (avant, arrière,
   aller-retour), enveloppes de volume et de panoramique, relus et joués comme dans Hydrogen.
 - **Mixeur** : volume, panoramique, mute/solo, vu-mètres, **compresseur et réverb par piste**,
-  maître avec limiteur, swing et humanisation.
+  maître avec limiteur et sortie mono, swing et humanisation.
 - Pads 4×4 multitouche, **enregistrement en direct** (calé sur la grille ou au tick près), entrée
   **MIDI** et **synchro d'horloge MIDI**.
 - **Swissonic DR-101 comme contrôleur** (USB) : connexion automatique au branchement, pads

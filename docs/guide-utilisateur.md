@@ -71,7 +71,8 @@ Décompressez `Hydrogenoid-0.5.2-windows-x64.zip`, puis double-cliquez sur
 
 **Onglets** (en bas sur téléphone en portrait, à gauche sinon) : **Pattern**, **Chanson**,
 **Pads**, **Mixeur**, **Kit**. Sur un grand écran (PC, tablette), l'onglet Pattern affiche la
-chanson au-dessus du pattern, comme dans Hydrogen.
+chanson au-dessus du pattern, comme dans Hydrogen. Sur un téléphone en paysage, la barre d'état
+d'Android est masquée pour gagner de la hauteur : un glissement depuis le haut de l'écran la montre.
 
 Raccourcis PC : `Espace` lecture/pause, `Ctrl+Z` / `Ctrl+Y` annuler/rétablir, `Ctrl+S` enregistrer.
 
@@ -87,7 +88,7 @@ Raccourcis PC : `Espace` lecture/pause, `Ctrl+Z` / `Ctrl+Y` annuler/rétablir, `
   Repliez-la avec « Règle » pour gagner de la place (téléphone en paysage).
 - Les notes sont colorées comme dans Hydrogen : blanc (doux) → bleu → noir → rouge (fort).
 - **Taille** : signature du pattern (4/4, 3/4, 7/8…) ; **Grille** : résolution (1/4 à 1/64,
-  triolets) ; loupes : zoom.
+  triolets) ; zoom : les loupes, ou deux doigts qui pincent la grille.
 - **Nom de l'instrument** (colonne de gauche) : touchez pour l'écouter ; appui long pour
   remplir la ligne (chaque temps, croche, double croche), l'effacer, ou apprendre sa note MIDI.
 - **M / S** : mute / solo de l'instrument.
@@ -149,9 +150,9 @@ Chaque tranche : **FX**, panoramique, fader (double-touche = 0 dB), vu-mètre, *
   pré-délai.
 
 La tranche **Maître** contient le volume général, le **limiteur** (évite la saturation en
-sortie et à l'export), le **swing**, l'**humanisation** (temps et vélocité) et le volume du
-métronome. Les réglages d'effets sont enregistrés dans le `.h2song` (Hydrogen les ignore sans
-erreur).
+sortie et à l'export), **Mono** (gauche et droite mélangées, à l'écoute comme à l'export), le
+**swing**, l'**humanisation** (temps et vélocité) et le volume du métronome. Le limiteur, Mono et les
+réglages d'effets sont enregistrés dans le `.h2song` (Hydrogen les ignore sans erreur).
 
 ---
 
@@ -258,6 +259,8 @@ la synchronisation (curseurs « Suivre le tempo… ») ne servira qu'avec un aut
 - Sur le DP-008EX, prenez les entrées externes (pas les micros intégrés), affectez A → piste 1 et
   B → piste 2 (deux pistes en même temps au maximum), puis panoramique piste 1 à gauche, piste 2
   à droite.
+- Pour n'occuper qu'une piste : bouton **Mono** (tranche Maître du mixeur), et un seul des deux jacks
+  suffit, dans l'entrée A.
 - Volume du téléphone vers 70–80 %, gain des entrées pour des crêtes vers −12 dBFS ; gardez le
   **limiteur** du maître actif.
 - Mode avion / Ne pas déranger pour éviter les bruits de notification.

@@ -40,7 +40,8 @@ identique à ±1 à sa référence) : tout changement du moteur doit le garder v
 
 Sans JDK (pas de `JAVA_HOME`), CMake ne construit que les tests du moteur, pas la bibliothèque JNI.
 La CI GitHub fait tout cela à chaque push, et lance en plus l'APK release dans un émulateur Android 13
-(`.github/scripts/android-smoke-test.sh` : démarrage, frappes aléatoires, journal et captures).
+(`.github/scripts/android-smoke-test.sh` : démarrage, rotation pendant la lecture, frappes aléatoires,
+journal et captures).
 
 ## 4. Déboguer avec le journal de session
 

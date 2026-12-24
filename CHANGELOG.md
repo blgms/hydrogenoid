@@ -7,6 +7,25 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ## [Non publié]
 
+Les changements de blgms jusqu'à sa version 0.5.5 sont intégrés. La refonte en faisait déjà
+l'essentiel ; ce qui manquait est repris ici.
+
+### Ajouté
+
+- **Zoom en pinçant** la grille du pattern à deux doigts ; l'endroit pincé reste sous les doigts.
+- **Sortie mono** : bouton **Mono** de la tranche Maître du mixeur. Gauche et droite sont mélangées, à
+  l'écoute comme à l'export (pistes séparées comprises). Le réglage est gardé dans la chanson.
+- Android : **plein écran en paysage** sur téléphone. La barre d'état est masquée ; un glissement
+  depuis le haut de l'écran la montre.
+
+### Modifié
+
+- Fusion de `main` de blgms/hydrogenoid : son module `app/` reste remplacé par `androidApp/`, `core/`,
+  `ui/` et `engine/`.
+- CI : l'émulateur Android tourne l'écran pendant la lecture et vérifie qu'elle continue.
+- Tests : 3 de plus (97 en tout). Sans « Mono », les exports sont identiques à l'octet près à ceux du
+  code de la 0.5.2.
+
 ## [0.5.2] - 2026-12-24
 
 Relecture complète du code : une version Windows qui s'ouvre enfin, une session qui revient toujours

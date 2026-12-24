@@ -54,3 +54,5 @@ suit l'avancement. « Fait » : livré dans la 0.5.0 (2026-12-21).
 |---|---|---|---|
 | [#19](https://github.com/totorock-91/hydrogenoid/issues/19) | Reprendre les idées de la PR blgms/hydrogenoid#2 dans la nouvelle architecture | moyen | fait (PR #24 du fork) |
 | [#20](https://github.com/totorock-91/hydrogenoid/issues/20) | Numéros de version alignés (prochaine version de la refonte : 0.5.0) | petit | fait : 0.5.0, versionCode 10 (au-dessus de la 0.4.1 de la PR #2, code 9) |
+| – | Intégrer la 0.5.5 de blgms (conflit de la PR blgms/hydrogenoid#3) : zoom en pinçant, sortie mono, plein écran en paysage | moyen | fait, dans la prochaine version |
+| – | Numéro de la prochaine version : au-dessus de la 0.5.5 de blgms (versionCode 18), ou de sa 0.7.0 (versionCode 21, PR blgms/hydrogenoid#4) si elle est fusionnée avant | petit | à faire |

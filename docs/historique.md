@@ -711,3 +711,31 @@ choix à retenir :
   est au § 1 du guide. L'APK publié est celui que la CI a construit à l'étiquette `v0.5.2`, signé à la
   main. Certificat : SHA-256 `d42d95f8…e0a639c8`. La clé n'est pas dans le dépôt, mais dans ses secrets
   GitHub : les prochaines versions seront signées par la CI (essayé à blanc, même certificat).
+
+---
+
+## 2026-12-24 — Les changements de blgms intégrés
+
+> c'est tout bon ? tout est à jour ?
+
+La PR blgms/hydrogenoid#3 était en conflit : blgms a continué son module `app/` jusqu'à la 0.5.5, puis
+l'a fusionné dans son `main`. Avec ton accord, ces changements sont intégrés à la refonte.
+
+- **Fusion** : 11 conflits, dans le `README.md` et dix fichiers d'`app/`, que la refonte avait
+  remplacé. Sa structure est gardée.
+- **Comparaison** du code et des notes de version de blgms avec la refonte. Elle faisait déjà presque
+  tout, souvent par un autre chemin : bascule de pattern en fin de boucle, notes gardées par position
+  au changement de kit (sans arrêter la lecture), rotation sans coupure, arrêt qui désarme
+  l'enregistrement, métronome accentué, patterns à la demande, session reprise au lancement.
+- **Repris**, car absents de la refonte : le zoom en pinçant, la sortie mono et le plein écran en paysage.
+- **Laissé** : le métronome par appui long sur le tempo (il a son bouton), le panneau vertical de
+  vélocité (la règle et la fenêtre de la note le font), et le bouton SAT, encore sans effet chez blgms.
+- **Mono** est un réglage de la chanson, comme le limiteur, muet et solo : l'export donne ce qu'on
+  entend. Chez blgms, il n'agit que sur la sortie en direct et n'est pas gardé.
+- **Vérifié** : chaque test ajouté échoue sans l'ajout qu'il couvre ; les exports de quatre chansons, en
+  deux formats, sont identiques à l'octet près avant et après, avec le même compilateur ; seuls les
+  écrans du mixeur changent ; bouton Mono essayé dans la vraie fenêtre sous Linux. Le plein écran et
+  la rotation pendant la lecture sont essayés dans l'émulateur de la CI, pas encore sur un vrai
+  téléphone.
+- Pas de nouvelle version publiée : la prochaine devra porter un numéro au-dessus de ceux de blgms
+  (voir la feuille de route).
