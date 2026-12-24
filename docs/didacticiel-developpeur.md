@@ -77,6 +77,10 @@ ligne dans `CHANGELOG.md`. Interface et textes en français. Licence GPLv2+ (com
 
 ## 7. Publier une version
 
+D'abord, le Java du paquet Windows : s'il existe un
+[Temurin 21 plus récent](https://github.com/adoptium/temurin21-binaries/releases), changer
+`windowsJreVersion` et `windowsJreSha256` dans `desktopApp/build.gradle.kts`.
+
 ```sh
 tools/release/set-version.sh 0.8.1   # versionCode : l'actuel + 1, toujours au-dessus de celui de blgms
 # CHANGELOG.md : « ## [Non publié] » devient « ## [0.8.1] - AAAA-MM-JJ », puis commit

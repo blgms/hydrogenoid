@@ -1,6 +1,8 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.net.URI
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.zip.ZipInputStream
 
 plugins {
@@ -153,19 +155,33 @@ tasks.register<Tar>("packageLinuxPortable") {
     }
 }
 
-val windowsJreDir = rootProject.layout.buildDirectory.dir("cache/jre-windows-x64")
+// Le JRE du paquet Windows : une version précise, prise dans les publications GitHub d'Adoptium et
+// refusée si son empreinte n'est pas celle-ci. Avant, c'était « la dernière », prise sans contrôle.
+// À revoir à chaque version de l'appli : https://github.com/adoptium/temurin21-binaries/releases
+// (l'empreinte est dans le fichier « .sha256.txt » à côté du zip).
+val windowsJreVersion = "21.0.13.1+2"
+val windowsJreSha256 = "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1"
+val windowsJreDir = rootProject.layout.buildDirectory.dir("cache/jre-$windowsJreVersion-windows-x64")
 
 val downloadWindowsJre = tasks.register("downloadWindowsJre") {
     group = "distribution"
-    description = "Télécharge le JRE Temurin 21 pour Windows x64 (une seule fois)"
+    description = "Télécharge le JRE Temurin $windowsJreVersion pour Windows x64 (une seule fois)"
     val jreDir = windowsJreDir.get().asFile
+    val release = "jdk-${windowsJreVersion.replace("+", "%2B")}"
+    val asset = "OpenJDK21U-jre_x64_windows_hotspot_${windowsJreVersion.replace("+", "_")}.zip"
+    val expectedSha256 = windowsJreSha256
     outputs.dir(jreDir)
     onlyIf { !jreDir.resolve("bin/javaw.exe").isFile }
     doLast {
         val parent = jreDir.parentFile.apply { mkdirs() }
         val zip = File(parent, "jre-windows-x64.zip")
-        URI("https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse").toURL()
+        URI("https://github.com/adoptium/temurin21-binaries/releases/download/$release/$asset").toURL()
             .openStream().use { input -> zip.outputStream().use { input.copyTo(it) } }
+        val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(zip.readBytes()))
+        if (sha256 != expectedSha256) {
+            zip.delete()
+            error("$asset refusé : empreinte SHA-256 $sha256, attendue $expectedSha256")
+        }
         val tmp = File(parent, "jre-unzip").apply { deleteRecursively(); mkdirs() }
         ZipInputStream(zip.inputStream().buffered()).use { z ->
             var e = z.nextEntry

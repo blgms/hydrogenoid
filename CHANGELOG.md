@@ -31,6 +31,8 @@ Défauts trouvés en relisant tout le code, chacun reproduit puis couvert par un
 
 ### Modifié
 
+- **Paquet Windows** : son Java est une version précise de Temurin (21.0.13.1+2, la même que dans la
+  0.8.1), refusée si son empreinte SHA-256 n'est pas la bonne. C'était « la dernière », prise sans contrôle.
 - Tests : 6 de plus (112 en tout), et le double de vérifications pour le moteur (204).
 
 ## [0.8.1] - 2026-12-24

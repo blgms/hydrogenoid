@@ -831,3 +831,20 @@ d'être annoncés, puis corrigés avec ton accord ; deux de plus vus en corrigea
 - **Vu et laissé** : sur PC, si la sortie audio choisie est débranchée pendant la lecture, le son ne repart
   sans doute pas tout seul (vu dans le code, pas essayé).
 - Pas de nouvelle version.
+
+### Le Java du paquet Windows, fixé et vérifié
+
+> oui […]
+
+Le service d'Adoptium qui donnait « le dernier Temurin 21 » a été coupé ce jour-là, pendant un incident de
+sécurité chez eux : la CI ne pouvait plus assembler le paquet Windows.
+
+- **Changement** (`downloadWindowsJre`) : une version précise, 21.0.13.1+2, prise dans les publications
+  GitHub d'Adoptium et refusée si son empreinte SHA-256 n'est pas celle écrite dans la construction. Un
+  fichier remplacé chez eux arrêterait donc la construction. Essayé dans les deux sens.
+- **Versions déjà publiées** : la 0.8.0 et la 0.8.1 ont été construites à 07:44 et 09:14 (UTC), avant la
+  première activité malveillante relevée (12:49). Leur Java pour Windows est identique, fichier par
+  fichier, à celui qu'Adoptium a publié le 20 novembre ; son empreinte est aussi celle que le dépôt de
+  Scoop a enregistrée ce jour-là. Rien à refaire.
+- **En échange** : cette version ne suit plus les mises à jour toute seule. La regarder fait partie des
+  étapes d'une publication (didacticiel, partie 7).
