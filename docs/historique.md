@@ -709,4 +709,5 @@ choix à retenir :
 - **Nouvelle clé de signature Android** : la première était rangée dans l'ancien dossier du projet et a
   disparu avec lui, sans copie. Android refuse donc la mise à jour depuis la 0.5.1 ; la marche à suivre
   est au § 1 du guide. L'APK publié est celui que la CI a construit à l'étiquette `v0.5.2`, signé à la
-  main. Certificat : SHA-256 `d42d95f8…e0a639c8`. La clé est hors du projet, en deux exemplaires.
+  main. Certificat : SHA-256 `d42d95f8…e0a639c8`. La clé n'est pas dans le dépôt, mais dans ses secrets
+  GitHub : les prochaines versions seront signées par la CI (essayé à blanc, même certificat).

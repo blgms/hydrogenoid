@@ -44,7 +44,7 @@ suit l'avancement. « Fait » : livré dans la 0.5.0 (2026-12-21).
 | Ticket | Sujet | Effort | État |
 |---|---|---|---|
 | [#16](https://github.com/totorock-91/hydrogenoid/issues/16) | Mettre à jour les actions GitHub obsolètes | petit | fait (PR #21 du fork) |
-| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | fait (PR #23 du fork) ; signature dès que la clé est dans les secrets |
+| [#17](https://github.com/totorock-91/hydrogenoid/issues/17) | Releases construites et signées automatiquement à chaque tag | moyen | fait (PR #23 du fork) ; APK signé depuis que la clé est dans les secrets (24-12-2026) |
 | [#18](https://github.com/totorock-91/hydrogenoid/issues/18) | Sanitizers (ASan, TSan) et fuzzing des lecteurs de fichiers | moyen | fait (PR #21 du fork) |
 | [#22](https://github.com/totorock-91/hydrogenoid/issues/22) | Conformité au test fonctionnel `test_adsr` d'Hydrogen (attaque, relâchement, couches) | moyen | clos : interpolation corrigée ; l'effet du tampon audio d'Hydrogen sur l'ADSR n'est volontairement pas reproduit |
 
