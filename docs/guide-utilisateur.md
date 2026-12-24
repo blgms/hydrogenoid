@@ -32,6 +32,12 @@ Désinstallez alors l'ancienne version, installez la nouvelle, puis remettez les
 (onglet **Kit** › **Importer .h2drumkit / .zip**), les chansons ensuite (menu ☰ › **Ouvrir…** ›
 **Importer un fichier .h2song…**). Les préférences et les pads de la DR-101 sont à régler de nouveau.
 
+**Venir de l'appli de blgms** (dépôt `blgms/hydrogenoid`, avant la refonte). Si Android accepte la mise à
+jour par-dessus, vos patterns s'ouvrent au premier lancement dans la chanson **Mes patterns**, avec
+leur kit et leur tempo ; les kits importés restent dans l'onglet **Kit**. Il faut pour cela que les
+deux APK soient signés avec la même clé, par exemple compilés sur le même ordinateur. Sinon, Android
+demande de désinstaller l'ancienne appli, ce qui **efface ses patterns et ses kits**.
+
 L'application n'utilise Internet que pour les **kits en ligne** (§ 7) et les **patterns et chansons en
 ligne** (§ 8), quand vous les demandez.
 

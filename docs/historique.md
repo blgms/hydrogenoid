@@ -756,3 +756,35 @@ l'a fusionné dans son `main`. Avec ton accord, ces changements sont intégrés 
   (versionCode 21) dans sa PR blgms/hydrogenoid#4. Il ne redescendra donc pas si la PR #3 est fusionnée.
 - L'APK est signé par la CI avec la clé de la 0.5.2 : il s'installe par-dessus, sans rien perdre. Depuis
   la 0.5.1 ou une version plus ancienne, la marche à suivre reste celle du § 1 du guide.
+
+---
+
+## 2026-12-24 — Les patterns de l'appli de blgms repris
+
+> oui, ajoute la reprise des patterns de blgms
+
+Si la PR blgms/hydrogenoid#3 est fusionnée, la refonte s'installera par-dessus l'appli de blgms, mais elle
+ne relisait pas ses patterns.
+
+- **Reprise** (`PreviousAppPatterns`) : au tout premier lancement, son fichier `patterns.txt` devient la
+  chanson « Mes patterns », rangée avec les autres, sur le pattern affiché en dernier. Les notes suivent
+  la position de l'instrument dans le kit, comme chez blgms. Le fichier n'est jamais modifié.
+- **Kits** : son import déballe une archive avec son propre dossier (`drumkits/Kit/Kit`), que la
+  refonte ne voyait pas. La liste des kits cherche maintenant deux niveaux plus bas, comme son appli.
+- **Trouvé en chemin** : aucun message de l'appli ne s'affichait, depuis la 0.3.0. Retirer le message de
+  l'état relançait l'effet qui l'affichait, donc l'annulait. Corrigé dans un commit à part ; les
+  messages passent au-dessus de la barre de navigation.
+- **Vérifié** : les deux versions du code de blgms (0.5.5 et PR #4) ont écrit 19 482 fichiers au hasard,
+  dont 4 965 abîmés ensuite ; la reprise donne exactement ce que son appli relit (5,6 millions de notes).
+  Dans l'émulateur, ses deux applis, compilées depuis ses sources et signées avec la même clé que
+  celle-ci, ont été utilisées au doigt puis mises à jour : patterns, noms, tempo et kit sont là. Chaque
+  test ajouté échoue sans ce qu'il couvre.
+- **Test fragile corrigé** : celui des patterns en ligne laissait 1,2 s au téléchargement et a échoué une
+  fois, l'ordinateur étant très chargé. Il attend maintenant la fin du téléchargement.
+- **Limite** : Android n'installe par-dessus que si la signature est la même. Les APK de la CI de blgms
+  ont chacun une clé différente (trois vérifiés) : il faut les désinstaller, ce qui efface tout avant
+  que la refonte puisse lire. La reprise sert donc à qui compile sur le même ordinateur, ou le jour où
+  les APK auront une clé fixe.
+- **Laissé** : l'enchaînement de sa chanson (`song.txt`, PR #4 seulement), dont le format peut encore
+  changer.
+- Pas de nouvelle version publiée.

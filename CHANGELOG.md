@@ -5,6 +5,32 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
+## [Non publié]
+
+Les patterns faits avec l'appli de blgms sont repris à la mise à jour, et les messages de l'appli
+s'affichent enfin.
+
+### Ajouté
+
+- Android : **reprise des patterns de l'appli de blgms** (son module `app/`, jusqu'à la 0.7.0 en
+  préparation). Au premier lancement après une mise à jour par-dessus, ils s'ouvrent dans la chanson
+  « Mes patterns », avec leur kit, leur tempo, leurs signatures et leurs noms. Son fichier est
+  seulement lu, et une session déjà commencée n'est pas remplacée. Android n'accepte cette mise à jour
+  que si les deux APK sont signés avec la même clé : voir le § 1 du guide.
+
+### Corrigé
+
+- **Messages invisibles** depuis la 0.3.0 : « Chanson enregistrée », DR-101 connectée ou débranchée,
+  échantillons introuvables, import ou export impossible… s'effaçaient avant d'être vus. Ils restent
+  maintenant quatre secondes en bas de l'écran, sans couvrir la barre de navigation.
+- **Kits absents de la liste** quand leur dossier est rangé dans un autre (`drumkits/Kit/Kit`), comme
+  l'appli de blgms les déballait.
+
+### Modifié
+
+- CI : l'émulateur Android essaie aussi la reprise des patterns.
+- Tests : 7 de plus (106 en tout).
+
 ## [0.8.0] - 2026-12-24
 
 Zoom à deux doigts, sortie mono, plein écran en paysage et barre de navigation réparée sur téléphone.
