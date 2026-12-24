@@ -881,3 +881,18 @@ privés (PipeWire, PulseAudio) avec deux sorties virtuelles, dont une « USB » 
   son redémarré) échoue sur la 0.8.2 et passe maintenant, AddressSanitizer compris ; il tourne dans la CI.
 - **Pas vérifié** : une vraie carte USB, un vrai Windows, et sous Wine le retour sur la sortie rebranchée (sa
   liste des sorties est figée au démarrage).
+
+---
+
+## 2026-12-24 — Paquet Linux : de nouveau utilisable ailleurs que sur les toutes dernières distributions
+
+Vu en ouvrant la vraie fenêtre de la 0.8.2 dans un conteneur Ubuntu 24.04, pour l'essai de la sortie audio :
+« Le moteur audio n'a pas pu être chargé ».
+
+- **Cause** : la machine de GitHub `ubuntu-latest` est passée de la 24.04 à la 26.04 à l'automne 2026. Compilé
+  là, `libh2engine.so` exige la glibc 2.43 (`sqrtf`, `log10f`). Toutes les versions de la 0.5.0 à la 0.8.2 sont
+  touchées ; la 0.3.0 et la 0.4.0, compilées sur une 24.04, ne le sont pas.
+- **Correction** : le PC est construit sur `ubuntu-24.04`, nommée, dans `build.yml` et `release.yml`, et une étape
+  refuse un paquet qui exige plus que la glibc 2.38.
+- **Vérifié** : la bibliothèque publiée ne se charge ni sur Ubuntu 24.04, ni sur Debian 13, ni sur Fedora 43 ; le
+  nouveau paquet y passe son autotest (`--selftest`). Ubuntu 22.04 et Debian 12 restent trop anciennes, comme avant.

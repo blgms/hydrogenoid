@@ -9,6 +9,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 
 ### Corrigé
 
+- **Linux : l'appli ne démarrait que sur les distributions les plus récentes** (glibc 2.43 : Fedora 44,
+  Ubuntu 26.04), de la 0.5.0 à la 0.8.2 ; ailleurs, « Le moteur audio n'a pas pu être chargé ». Elle
+  remarche à partir de la glibc 2.38 : Ubuntu 24.04, Debian 13, Fedora 43…
 - **PC : sortie audio débranchée pendant la lecture** (carte son USB choisie dans les Préférences). Le
   son s'arrêtait pour de bon, même une fois la carte rebranchée ; sous Linux, l'appli restait en plus
   figée dès qu'on la fermait ou qu'on changeait de sortie. Le son passe maintenant sur la sortie du

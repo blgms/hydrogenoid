@@ -105,7 +105,7 @@ jobs:
 
   desktop:
     name: PC (Linux + Windows) et tests du moteur
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pas « latest » : le paquet Linux exigerait la glibc de la dernière Ubuntu
     steps:
       - uses: actions/checkout@v7
 
@@ -128,6 +128,13 @@ jobs:
 
       - name: Tests d'intégration et paquets portables
         run: ./gradlew --console=plain :desktopApp:test :desktopApp:packageLinuxPortable :desktopApp:packageWindowsPortable
+
+      # Compilé sur une machine trop neuve, le moteur ne se charge plus ailleurs, et rien ne le montre ici.
+      - name: Paquet Linux utilisable dès la glibc 2.38 (Ubuntu 24.04, Debian 13)
+        run: |
+          v=$(objdump -T desktopApp/build/cmake/linux-x64/libh2engine.so | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "glibc exigée : $v"
+          test "$(printf '%s\n' "$v" GLIBC_2.38 | sort -V | tail -1)" = GLIBC_2.38
 
       - uses: actions/upload-artifact@v7
         with:

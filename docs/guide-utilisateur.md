@@ -50,7 +50,8 @@ tar -xzf Hydrogenoid-0.8.2-linux-x64.tar.gz
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
 
-Aucun paquet système n'est nécessaire (Java est inclus). Données : `~/.local/share/hydrogenoid`.
+Aucun paquet système n'est nécessaire (Java est inclus) ; il faut la glibc 2.38 ou plus récente (Ubuntu
+24.04, Debian 13, Fedora 43…). Données : `~/.local/share/hydrogenoid`.
 Si Hydrogen est installé (paquet, Flatpak ou `~/.hydrogen`), ses kits apparaissent dans
 l'onglet **Kit** avec la mention « Hydrogen ».
 
