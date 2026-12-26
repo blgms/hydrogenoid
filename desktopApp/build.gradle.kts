@@ -30,6 +30,27 @@ dependencies {
 val appVersion = "0.8.3"
 
 // ---------------------------------------------------------------------------
+// Commit git des sources, écrit dans le programme : « --version », « À propos » et le journal disent ainsi
+// de quel commit vient une copie installée. « +local » : fichiers modifiés depuis ; vide sans git.
+// ---------------------------------------------------------------------------
+val sourceCommit: String = runCatching {
+    providers.exec {
+        workingDir = rootDir
+        commandLine("git", "describe", "--always", "--dirty=+local", "--exclude=*", "--abbrev=7")
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
+val writeCommit = tasks.register("writeCommit") {
+    val commit = sourceCommit
+    val dir = layout.buildDirectory.dir("generated/commit")
+    inputs.property("commit", commit)
+    outputs.dir(dir)
+    doLast { dir.get().file("hydrogenoid-commit.txt").asFile.writeText(commit) }
+}
+
+sourceSets.main { resources.srcDir(writeCommit) }
+
+// ---------------------------------------------------------------------------
 // Moteur natif pour le PC : compilé avec CMake (gcc pour Linux, MinGW pour la
 // DLL Windows). Le dossier « appResources » suit la convention de Compose :
 // common/ (kits fournis), linux-x64/, windows-x64/ (bibliothèque native).

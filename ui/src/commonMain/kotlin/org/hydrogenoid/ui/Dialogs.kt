@@ -383,7 +383,7 @@ fun MidiMonitorView(m: MidiMonitorState, onClear: () -> Unit) {
 fun AboutDialog(controller: AppController, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Hydrogenoid ${HydrogenoidVersion.NAME}") },
+        title = { Text("Hydrogenoid ${HydrogenoidVersion.label}") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

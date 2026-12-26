@@ -30,7 +30,7 @@ import java.io.File
 object Cli {
     fun run(args: Array<String>): Int = try {
         when (args[0]) {
-            "--version" -> { println("Hydrogenoid ${HydrogenoidVersion.NAME}"); 0 }
+            "--version" -> { println("Hydrogenoid ${HydrogenoidVersion.label}"); 0 }
             "--selftest" -> selfTest()
             "--render" -> render(args)
             "--to-midi" -> toMidi(args)
@@ -169,7 +169,7 @@ object Cli {
     }
 
     private fun selfTest(): Int {
-        println("Hydrogenoid ${HydrogenoidVersion.NAME} — ${System.getProperty("os.name")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.version")}")
+        println("Hydrogenoid ${HydrogenoidVersion.label} — ${System.getProperty("os.name")} ${System.getProperty("os.arch")}, Java ${System.getProperty("java.version")}")
         NativeLibrary.ensureLoaded { DesktopPaths.loadNativeLibrary() }
         println("Moteur natif : version ${NativeBridge.nVersion()}")
         val repo = kits()

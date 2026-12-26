@@ -92,7 +92,12 @@ object DesktopPaths {
     }
 }
 
+/** Commit git écrit dans le programme à sa construction (tâche « writeCommit ») ; vide sans git. */
+internal fun builtCommit(): String =
+    DesktopPaths::class.java.getResource("/hydrogenoid-commit.txt")?.readText()?.trim().orEmpty()
+
 fun main(args: Array<String>) {
+    HydrogenoidVersion.commit = builtCommit()
     if (args.isNotEmpty() && args[0].startsWith("--")) {
         exitProcess(Cli.run(args))
     }
@@ -177,7 +182,7 @@ fun main(args: Array<String>) {
 private fun startSessionLog(): SessionLog {
     val rt = Runtime.getRuntime()
     val header = listOf(
-        "Version : Hydrogenoid ${HydrogenoidVersion.NAME}",
+        "Version : Hydrogenoid ${HydrogenoidVersion.label}",
         "Système : ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), ${rt.availableProcessors()} cœurs",
         "Java : ${System.getProperty("java.vendor")} ${System.getProperty("java.version")}, mémoire max ${rt.maxMemory() / 1048576} Mo",
         "Dossier de données : ${DesktopPaths.dataDir}",
