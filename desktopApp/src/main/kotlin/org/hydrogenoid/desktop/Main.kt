@@ -3,6 +3,7 @@ package org.hydrogenoid.desktop
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -154,7 +155,7 @@ fun main(args: Array<String>) {
     try {
         application {
             val state by controller.state.collectAsState()
-            val size = firstWindowSize(screenArea())
+            val size = remember { firstWindowSize(screenArea()) }
             val windowState = rememberWindowState(
                 size = size,
                 position = if (size == WINDOW_SIZE) WindowPosition.PlatformDefault else WindowPosition(Alignment.Center),
