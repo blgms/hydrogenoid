@@ -112,6 +112,7 @@ tasks.named("compileKotlin") { dependsOn(assembleAppResources) }
 tasks.test {
     dependsOn(assembleAppResources)
     useJUnit()
+    inputs.file(rootProject.file("packaging/linux/installer.sh"))   // lancé par InstallerTest
     systemProperty("h2.resources", appResourcesDir.get().asFile.absolutePath)
     systemProperty("h2.repo", rootProject.layout.projectDirectory.asFile.absolutePath)
     systemProperty("h2.screenshots", providers.gradleProperty("h2.screenshots").getOrElse(""))
