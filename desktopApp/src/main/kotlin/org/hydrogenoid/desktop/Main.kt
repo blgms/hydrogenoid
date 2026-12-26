@@ -3,6 +3,7 @@ package org.hydrogenoid.desktop
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -11,6 +12,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlin.system.exitProcess
@@ -30,6 +32,8 @@ import org.hydrogenoid.core.log.Log
 import org.hydrogenoid.core.log.LogLevel
 import org.hydrogenoid.core.log.SessionLog
 import org.hydrogenoid.ui.App
+import java.awt.GraphicsEnvironment
+import java.awt.Rectangle
 import java.io.File
 import java.util.Locale
 import javax.swing.JOptionPane
@@ -92,6 +96,17 @@ object DesktopPaths {
     }
 }
 
+private val WINDOW_SIZE = DpSize(1280.dp, 820.dp)
+
+/** Écran sans la barre des tâches, dans l'unité des fenêtres ; null s'il est inconnu. */
+private fun screenArea(): Rectangle? =
+    runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+
+/** Taille de la fenêtre à l'ouverture : 1280 × 820, ou celle de l'écran s'il est plus petit (le bas et la droite sortaient de l'écran). */
+internal fun firstWindowSize(screen: Rectangle?): DpSize =
+    if (screen == null || screen.isEmpty) WINDOW_SIZE
+    else DpSize(minOf(WINDOW_SIZE.width, screen.width.dp), minOf(WINDOW_SIZE.height, screen.height.dp))
+
 /** Commit git écrit dans le programme à sa construction (tâche « writeCommit ») ; vide sans git. */
 internal fun builtCommit(): String =
     DesktopPaths::class.java.getResource("/hydrogenoid-commit.txt")?.readText()?.trim().orEmpty()
@@ -139,7 +154,11 @@ fun main(args: Array<String>) {
     try {
         application {
             val state by controller.state.collectAsState()
-            val windowState = rememberWindowState(size = DpSize(1280.dp, 820.dp))
+            val size = firstWindowSize(screenArea())
+            val windowState = rememberWindowState(
+                size = size,
+                position = if (size == WINDOW_SIZE) WindowPosition.PlatformDefault else WindowPosition(Alignment.Center),
+            )
             Window(
                 onCloseRequest = {
                     Log.i("app", "Fermeture de la fenêtre")
