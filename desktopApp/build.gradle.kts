@@ -27,7 +27,7 @@ dependencies {
     testImplementation(libs.kotlin.test)
 }
 
-val appVersion = "0.8.3"
+val appVersion = "0.8.4"
 
 // ---------------------------------------------------------------------------
 // Commit git des sources, écrit dans le programme : « --version », « À propos » et le journal disent ainsi

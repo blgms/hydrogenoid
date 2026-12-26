@@ -5,6 +5,34 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), num
 [SemVer](https://semver.org/lang/fr/). Le journal des échanges et des décisions est dans
 [docs/historique.md](docs/historique.md).
 
+## [0.8.4] - 2026-12-26
+
+Défauts trouvés par une revue technique complète, chacun reproduit puis couvert par un test. S'installe
+par-dessus la 0.8.3, sans rien perdre.
+
+### Corrigé
+
+- **Un son abîmé dans un kit arrêtait l'appli** (FLAC, AIFF, OGG) : quelques octets faux dans son en-tête
+  faisaient demander jusqu'à 4 Gio de mémoire, ou lire hors du son pendant la lecture (OGG). Il est
+  maintenant lu pour ce qu'il contient vraiment, ou ignoré et signalé comme un fichier illisible.
+- **Import MIDI hors 4/4** : chaque mesure sans note durait quatre temps. Dans un fichier en 3/4, toute la
+  suite était donc décalée.
+- PC : la fenêtre s'ouvre entière sur un petit écran (1280 × 800, 1366 × 768) ; le bas et la droite en
+  sortaient.
+- Linux, `installer.sh` : l'entrée du menu marche aussi quand le dossier personnel contient une espace, et
+  une copie ratée (disque plein) laisse l'ancienne version en place.
+
+### Ajouté
+
+- PC : `--version`, « À propos » et le journal disent de quel commit vient le programme :
+  « 0.8.4 (f8d3da2) ».
+
+### Modifié
+
+- Guide : ce que l'empreinte des kits en ligne garantit, et ce qu'elle ne garantit pas.
+- Tests : 6 de plus (119 en tout) ; les essais de fichiers abîmés partent d'un vrai son OGG, et la lecture
+  OGG et AIFF est vérifiée.
+
 ## [0.8.3] - 2026-12-24
 
 Deux défauts de la version PC. L'appli Android ne change pas ; elle s'installe par-dessus la 0.8.2, sans

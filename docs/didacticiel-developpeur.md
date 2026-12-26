@@ -83,9 +83,9 @@ D'abord, le Java du paquet Windows : s'il existe un
 `windowsJreVersion` et `windowsJreSha256` dans `desktopApp/build.gradle.kts`.
 
 ```sh
-tools/release/set-version.sh 0.8.3   # versionCode : l'actuel + 1, toujours au-dessus de celui de blgms
-# CHANGELOG.md : « ## [Non publié] » devient « ## [0.8.3] - AAAA-MM-JJ », puis commit
-git tag v0.8.3 && git push <dépôt> v0.8.3
+tools/release/set-version.sh 0.8.4   # versionCode : l'actuel + 1, toujours au-dessus de celui de blgms
+# CHANGELOG.md : « ## [Non publié] » devient « ## [0.8.4] - AAAA-MM-JJ », puis commit
+git tag v0.8.4 && git push <dépôt> v0.8.4
 ```
 
 Le tag lance `.github/workflows/release.yml` : tests, APK, archives Linux et Windows, guide HTML,

@@ -19,7 +19,7 @@ Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrog
 - **Swissonic DR-101 comme contrôleur** (USB) : connexion automatique au branchement, pads
   appris dans l'ordre de l'écran quelle que soit leur note, actions de pilotage (lecture,
   enregistrement, tap tempo, patterns), moniteur MIDI.
-- **Kits en ligne** : la liste publiée sur hydrogen-music.org, téléchargement vérifié (SHA-256)
+- **Kits en ligne** : la liste publiée sur hydrogen-music.org, téléchargement contrôlé (taille et SHA-256)
   et installation en un geste ; **patterns et chansons en ligne** de la bibliothèque partagée
   d'Hydrogen (283 patterns, 26 chansons).
 - **Enregistrement d'une prise** : décompte calé à l'échantillon près ; sur Android, lecture qui

@@ -11,7 +11,7 @@ PC (Linux, Windows), avec une interface pensée pour le tactile.
 
 ### Android (Android 7 ou plus récent ; pensé pour un Redmi Note 10 5G sous Android 13)
 
-1. Copiez `Hydrogenoid-0.8.3-android.apk` sur le téléphone (câble USB, mail, cloud…).
+1. Copiez `Hydrogenoid-0.8.4-android.apk` sur le téléphone (câble USB, mail, cloud…).
 2. Ouvrez-le depuis le gestionnaire de fichiers. Android demande d'autoriser l'installation
    d'applications de cette source : acceptez (Paramètres › Applications › Accès spéciaux ›
    Installer des applications inconnues, sur MIUI).
@@ -45,7 +45,7 @@ ligne** (§ 8), quand vous les demandez.
 ### Linux (dont Bazzite)
 
 ```sh
-tar -xzf Hydrogenoid-0.8.3-linux-x64.tar.gz
+tar -xzf Hydrogenoid-0.8.4-linux-x64.tar.gz
 ./Hydrogenoid/installer.sh          # facultatif : copie dans ~/.local/opt + entrée de menu
 ./Hydrogenoid/bin/Hydrogenoid       # ou lancer depuis le menu des applications
 ```
@@ -57,7 +57,7 @@ l'onglet **Kit** avec la mention « Hydrogen ».
 
 ### Windows
 
-Décompressez `Hydrogenoid-0.8.3-windows-x64.zip`, puis double-cliquez sur
+Décompressez `Hydrogenoid-0.8.4-windows-x64.zip`, puis double-cliquez sur
 `Hydrogenoid\Hydrogenoid.bat`. Données : `%APPDATA%\Hydrogenoid`.
 
 ---
@@ -328,7 +328,7 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
 
 ---
 
-## 12. Limites connues de la version 0.8.3
+## 12. Limites connues de la version 0.8.4
 
 - Zoom en pinçant : essayé avec des doigts simulés, pas encore sur un vrai téléphone.
 - Éditeur d'échantillon : l'étirement Rubber Band d'Hydrogen n'est ni proposé ni joué (signalé
@@ -344,7 +344,8 @@ exports, téléchargements de kits, erreurs, décrochages audio, et plantages é
   ses pads pilotent l'appli. Non testé avec l'appareil réel (le moniteur MIDI et le journal
   permettent de vérifier ce qu'elle envoie).
 - Kits en ligne : la liste et certains kits sont servis en HTTP non chiffré (le site d'Hydrogen
-  n'a pas de certificat HTTPS valide) ; l'empreinte publiée vérifie que le fichier est intact.
+  n'a pas de certificat HTTPS valide). L'empreinte publiée repère un fichier abîmé, pas un fichier
+  remplacé : quelqu'un qui contrôle le réseau (Wi-Fi public…) pourrait changer la liste et l'empreinte.
 - Le swing n'est pas plafonné comme dans Hydrogen (qui le sature aux tempos lents).
 - Enveloppe ADSR : dans Hydrogen, une attaque ou un déclin réglés dépendent de la taille de son
   tampon audio (une note qui commence au milieu d'un tampon a son attaque déjà entamée).

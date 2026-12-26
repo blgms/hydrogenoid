@@ -907,3 +907,28 @@ Vu en ouvrant la vraie fenêtre de la 0.8.2 dans un conteneur Ubuntu 24.04, pour
   Linux utilisable dès la glibc 2.38. Java du paquet Windows : 21.0.13.1+2, toujours le plus récent des
   Temurin 21.
 - L'APK est signé par la CI avec la même clé que la 0.8.2.
+
+---
+
+## 2026-12-26 — Revue technique complète, version 0.8.4
+
+> Fais une revue technique complète de ce projet et corrige ce qui ne fonctionne pas. […]
+
+Tout a été construit et lancé depuis un clone neuf : tests, sanitizers, lint, paquets, vraie fenêtre avec le
+son capté sur une sortie virtuelle, kit en ligne, autotest sur Debian 13. Dépendances à jour, aucune faille
+connue (base OSV), aucun secret dans l'historique.
+
+- **Sons abîmés** : la mémoire était réservée d'après l'en-tête du fichier. Un FLAC ou un AIFF de quelques Kio
+  demandait 4 Gio (`std::bad_alloc` à travers JNI, ou appli fermée par le système). Ils sont lus par morceaux.
+- **OGG** : l'essai des fichiers abîmés partait d'un en-tête vide, toujours refusé ; il ne testait donc rien.
+  Avec un vrai son, il a montré deux défauts : une fréquence négative, qui faisait lire le fil audio hors du
+  son, et des tables de 2 Gio (près de 4 s de blocage). Le décodeur travaille maintenant dans un bloc de
+  32 Mio ; les vrais fichiers essayés, jusqu'à 8 voies à 192 kHz, en demandent moins de 1.
+- **Import MIDI** : une colonne vide dure une mesure à 4/4 ; hors 4/4, une mesure sans note reçoit un pattern
+  vide à la bonne longueur. Reste connu : une seule signature par fichier, celle du début, et des changements
+  de tempo placés au début de leur mesure.
+- **PC** : commit dans la version, fenêtre bornée à l'écran, installateur.
+- **Pas vérifié** : un vrai téléphone, la DR-101, une vraie carte son, l'installation sur un vrai Windows autre
+  que celui de la CI.
+- Version **0.8.4** (versionCode 26). Java du paquet Windows : 21.0.13.1+2, toujours le plus récent des
+  Temurin 21.
