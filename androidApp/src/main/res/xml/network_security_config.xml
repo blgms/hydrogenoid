@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kits en ligne d'Hydrogen : le site hydrogen-music.org (liste des kits) et
+  hydro.smoors.de (une partie des kits) n'ont pas de certificat HTTPS valide.
+  Le HTTP non chiffré n'est permis que vers ces hôtes, comme le fait Hydrogen ;
+  les archives sont contrôlées par leur empreinte SHA-256 publiée dans la liste.
+  Tout le reste (SourceForge…) passe en HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">hydrogen-music.org</domain>
+        <domain includeSubdomains="true">smoors.de</domain>
+    </domain-config>
+</network-security-config>

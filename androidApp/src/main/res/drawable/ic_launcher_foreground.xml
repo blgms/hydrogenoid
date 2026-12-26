@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône : quatre pads de boîte à rythmes, l'un allumé (couleurs d'Hydrogen). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#CE961E" android:pathData="M30,30 h22 v22 h-22 z" />
+    <path android:fillColor="#8A90A2" android:pathData="M56,30 h22 v22 h-22 z" />
+    <path android:fillColor="#8A90A2" android:pathData="M30,56 h22 v22 h-22 z" />
+    <path android:fillColor="#F76464" android:pathData="M56,56 h22 v22 h-22 z" />
+</vector>

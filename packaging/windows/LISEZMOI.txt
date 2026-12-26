@@ -1,0 +1,12 @@
+Hydrogenoid pour Windows (version portable)
+===========================================
+
+1. Décompressez le dossier « Hydrogenoid » où vous voulez (ex. Documents).
+2. Double-cliquez sur Hydrogenoid.bat.
+
+Aucune installation n'est nécessaire : Java est fourni dans le dossier « runtime ».
+Vos chansons, kits importés et réglages sont rangés dans %APPDATA%\Hydrogenoid.
+Si Hydrogen est installé dans C:\Program Files\Hydrogen, ses kits sont visibles.
+
+Si Windows affiche « Windows a protégé votre ordinateur », choisissez
+« Informations complémentaires » puis « Exécuter quand même » (application non signée).

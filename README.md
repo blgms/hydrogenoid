@@ -1,205 +1,108 @@
 # Hydrogenoid
 
-Application Android de boîte à rythmes inspirée du logiciel [Hydrogen](https://github.com/hydrogen-music/hydrogen),
-avec une interface tactile pensée pour smartphone (pads vélocité-sensibles et grille de séquenceur).
+Boîte à rythmes compatible [Hydrogen](https://github.com/hydrogen-music/hydrogen) pour
+**Android** et **PC** (Linux, Windows), avec une interface tactile.
 
-Hydrogenoid est une **réécriture from scratch** : le moteur audio est réimplémenté en Kotlin/C++
-(Oboe) et les formats de fichiers d'Hydrogen sont réimplémentés à l'identique, sans réutiliser
-le code source d'Hydrogen.
+- Kits **.h2drumkit** d'Hydrogen (WAV, FLAC, OGG, AIFF ; couches de vélocité, tour de rôle,
+  aléatoire), import de dossiers et d'archives .zip, export .h2drumkit.
+- **Séquenceur de patterns** (signatures, résolutions jusqu'au 1/64 et triolets, vélocité,
+  panoramique, avance/retard, probabilité, longueur, hauteur par note) et **mode chanson**
+  (séquence, patterns empilés, timeline de tempo, boucle).
+- Lecture et écriture des **.h2song** (Hydrogen 0.9 à 2.0 en lecture, format 1.2.7 en écriture,
+  aller-retour sans perte) et des **.h2pattern** ; import et export **MIDI** standard.
+- **Éditeur d'échantillon** comme celui d'Hydrogen : début, fin, boucles (avant, arrière,
+  aller-retour), enveloppes de volume et de panoramique, relus et joués comme dans Hydrogen.
+- **Mixeur** : volume, panoramique, mute/solo, vu-mètres, **compresseur et réverb par piste**,
+  maître avec limiteur et sortie mono, swing et humanisation.
+- Pads 4×4 multitouche, **enregistrement en direct** (calé sur la grille ou au tick près), entrée
+  **MIDI** et **synchro d'horloge MIDI**.
+- **Swissonic DR-101 comme contrôleur** (USB) : connexion automatique au branchement, pads
+  appris dans l'ordre de l'écran quelle que soit leur note, actions de pilotage (lecture,
+  enregistrement, tap tempo, patterns), moniteur MIDI.
+- **Kits en ligne** : la liste publiée sur hydrogen-music.org, téléchargement contrôlé (taille et SHA-256)
+  et installation en un geste ; **patterns et chansons en ligne** de la bibliothèque partagée
+  d'Hydrogen (283 patterns, 26 chansons).
+- **Enregistrement d'une prise** : décompte calé à l'échantillon près ; sur Android, lecture qui
+  continue écran éteint ; latence affichée et réglable (Préférences).
+- **Export WAV** stéréo 44,1/48 kHz, 16 bits (et pistes séparées aux noms courts), au format
+  d'import du TASCAM DP-008EX.
+- **Journal de session** (un fichier par lancement, plantages compris), consultable et exportable
+  depuis l'appli pour analyser une session après coup.
 
-## Fonctionnalités visées
+Le moteur audio (C++) reproduit le sampler d'Hydrogen 1.2 (enveloppe ADSR, filtre résonant,
+loi de panoramique, sélection des couches, humanisation, swing, lead/lag, groupes
+d'étouffement, stop notes, automation de vélocité) ; il est sans verrou dans le fil audio et
+précis à l'échantillon. Le test fonctionnel d'Hydrogen sur l'automation de vélocité passe à
+l'identique : même longueur et chaque échantillon à ±1 du rendu de référence d'Hydrogen.
 
-- Support des fichiers **.h2song** et du standard **MIDI**
-- Import de kits de batterie depuis la liste du site hydrogen-music.org et depuis des fichiers locaux
-- Signatures rythmiques, longueurs de patterns variables et construction de chansons
-  à la manière d'Hydrogen
-- Interface tactile adaptée à un smartphone Android
+Guide d'utilisation : [docs/guide-utilisateur.md](docs/guide-utilisateur.md).
+Pour contribuer : [docs/didacticiel-developpeur.md](docs/didacticiel-developpeur.md) (démarrer en 10 minutes,
+aussi en [PDF](docs/didacticiel-developpeur.pdf)). Historique du projet et des décisions :
+[docs/historique.md](docs/historique.md) ; changements par version : [CHANGELOG.md](CHANGELOG.md) ;
+prochaines étapes : [docs/feuille-de-route.md](docs/feuille-de-route.md).
 
-## Licence
+## Télécharger
 
-GPLv2 ou (à votre option) toute version ultérieure — comme Hydrogen lui-même.
-Voir [LICENSE](LICENSE).
+Les versions prêtes à installer (APK Android, archives portables Linux et Windows, guide, démo)
+sont dans les [releases](../../releases), de la 0.2.0 à la dernière version.
 
-## Structure du projet
+| Téléphone | Pads de la DR-101 | PC |
+|---|---|---|
+| ![Éditeur de pattern sur téléphone](docs/captures/telephone-pattern.png) | ![Réglage des pads de la DR-101](docs/captures/telephone-pads-dr101.png) | ![Chanson et pattern sur PC](docs/captures/pc-chanson-pattern.png) |
 
-- `app/` — application Android (Kotlin, une activité, moteur audio natif C++/Oboe via JNI)
-- `docs/` — documents de cadrage et de conception
-- `tools/` — scripts utilitaires (génération du kit de démonstration, etc.)
+Autres captures : [docs/captures/](docs/captures/).
+
+## Architecture
+
+| Dossier | Contenu |
+|---|---|
+| `engine/` | Moteur audio C++17 partagé : sampler, séquenceur, mixeur, effets, export WAV, JNI ; sortie **Oboe** (Android) ou **miniaudio** (PC). Tests : `engine/tests`. |
+| `core/` | Kotlin Multiplatform (Android + JVM) : modèle, formats Hydrogen et MIDI, archives, contrôleur d'application (annuler/rétablir, synchro du moteur, imports/exports, MIDI et DR-101), journal de session, kits en ligne. |
+| `ui/` | Interface Compose Multiplatform commune (pattern, chanson, pads, mixeur, kits). |
+| `androidApp/` | Application Android (SAF, MIDI USB, kits fournis). |
+| `desktopApp/` | Application PC (Linux/Windows), ligne de commande, paquets portables. |
+| `resources/drumkits/` | Kits fournis : GMRockKit et TR808EmulationKit (GPL, repris d'Hydrogen). |
 
 ## Construction
 
-Prérequis : JDK 17, SDK Android (plateforme 34, build-tools 34.0.0, NDK 26.1.10909125).
+Prérequis : JDK 21 (`JAVA_HOME` défini), SDK Android (plateforme 37.2, build-tools 36.1, NDK 29.0.14206865,
+CMake 3.31.6), et pour le PC : gcc/g++, CMake, Ninja (MinGW-w64 pour la DLL Windows).
 
-```bash
-./gradlew assembleDebug        # construit l'APK debug
-./gradlew testDebugUnitTest    # lance les tests unitaires JVM
+```sh
+./gradlew :androidApp:assembleDebug            # APK de debug
+./gradlew :androidApp:assembleRelease          # APK signé (si keystore.properties existe)
+./gradlew :desktopApp:run                      # lancer la version PC
+./gradlew :desktopApp:packageLinuxPortable     # build/dist/Hydrogenoid-<v>-linux-x64.tar.gz
+./gradlew :desktopApp:packageWindowsPortable   # build/dist/Hydrogenoid-<v>-windows-x64.zip
 ```
 
-L'APK est généré dans `app/build/outputs/apk/debug/`.
+Signature release : créer `keystore.properties` à la racine (non versionné) avec `storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`.
 
-## Feuille de route
+Ligne de commande (PC) :
 
-Voir [docs/cadrage.md](docs/cadrage.md) pour le découpage complet en lots.
+```sh
+Hydrogenoid --selftest
+Hydrogenoid --render chanson.h2song SORTIE.wav --rate 44100 --tail 3   # 16 bits, mode chanson par défaut
+Hydrogenoid --to-midi chanson.h2song sortie.mid
+Hydrogenoid --kits-en-ligne                                           # kits publiés sur hydrogen-music.org
+Hydrogenoid --installer-kit "Boss DR-110"                             # téléchargement vérifié + installation
+```
 
-Lots livrés :
+## Tests
 
-- **Lot 0** — socle du projet (présentation, licence, structure Gradle, CI) ✔
-- **Lot 1** — moteur audio Oboe, lecture de kits au format Hydrogen, pads et mixer ✔
-- **Lot 2** — séquenceur de patterns (grille, signatures, longueurs variables, tempo, boucle) ✔
+```sh
+./gradlew :core:jvmTest          # formats Hydrogen (fichiers de test d'Hydrogen 0.9.3 → 2.0), MIDI, archives
+./gradlew :desktopApp:test       # Kotlin → JNI → C++ : démos d'Hydrogen, contrôleur, DR-101 simulée, kits en ligne (serveur local)
+cmake -S engine -B build/engine -G Ninja -DH2_BUILD_TESTS=ON && cmake --build build/engine \
+  && build/engine/h2engine_tests /tmp resources/drumkits/TR808EmulationKit/808_Clap.flac
+```
 
-Lots à venir :
+Captures d'écran hors ligne (téléphone et PC) :
+`./gradlew :desktopApp:test --tests '*ScreenshotTool*' -Ph2.screenshots=/chemin/dossier`.
 
-- Lot 3 — mode chanson
-- Lot 4 — format .h2song (lecture/écriture)
-- Lot 5 — import de kits en ligne et depuis fichiers locaux
-- Lot 6 — MIDI
+## Licence
 
-## Limites connues du lot 2
-
-- **Patterns dynamiques** : un pattern au premier lancement, avec ajout et
-  suppression dans la barre du haut ; le mode chanson qui les enchaînera arrive
-  au lot 3. Les anciennes sauvegardes sont restaurées avec leur nombre de
-  patterns d'origine.
-- **Persistance locale** : les patterns, le tempo, le pattern courant et le
-  dernier kit sont restaurés au relancement. Ils sont aussi **conservés lors
-  d'un changement de kit** : comme dans Hydrogen, une note est attachée à la
-  *position* de l'instrument (changer de kit change les sons, pas le rythme) ;
-  les colonnes au-delà du nouveau nombre d'instruments sont tronquées.
-- **Importer un kit interrompt puis reprend automatiquement la lecture** si
-  elle était en cours (redémarrage au début du pattern, avec le nouveau kit).
-- Grille en **doubles-croches** : signatures de 1/4 à 12/16, 1 à 4 mesures
-  (192 étapes max), une note par instrument et par étape.
-- Pas de **swing**.
-- Le suivi visuel de la lecture interroge le moteur toutes les 60 ms (indicatif) ;
-  le déclenchement audio, lui, est sample-accurate dans le callback natif.
-- Changer de **signature** ou de nombre de mesures **arrête le transport**
-  (choix de simplicité, à réévaluer) ; changer de **pattern** pendant la lecture
-  ne l'interrompt plus : le nouveau pattern prend le relais à la prochaine boucle.
-- **Enregistrement quantifié** : armez le bouton ● puis frappez les pads pendant
-  la lecture ; l'appui long sur ● règle la quantization (pas, 1/8, 1/4, 1/2,
-  mesure). Le bouton ● arme/désarme sans lancer la lecture ; Stop désarme.
-
-## Correctifs 0.5.5
-
-- **Play/Pause fusionnés** : un seul bouton affiche ▶ avec filigrane jaune hors
-  lecture et ❚❚ avec fond jaune pendant la lecture ; Stop et Record restent
-  indépendants. Signature et tempo sont déplacés dans la barre de transport.
-- **Patterns à la demande** : la liste commence avec un pattern, le bouton +
-  insère un pattern vide après le courant en reprenant sa signature, et ✕ efface
-  les notes ou supprime le pattern s'il est déjà vide. Le dernier pattern ne
-  peut pas être supprimé. La taille de la liste est persistée sans changer le
-  format de sauvegarde.
-- **Métronome limité à la lecture** : suppression du clic libre lorsque le
-  transport est arrêté ou en pause ; le clic en cours est également coupé à la
-  pause et au stop.
-
-## Correctifs 0.5.4
-
-- **Bouton Lecture à deux états** (comme record) : filigrane jaune à l'arrêt
-  (`bg_button_play_idle`), fond jaune clair en lecture (`bg_button_play`,
-  glyphe noir) ; la pause est traitée comme « arrêté ».
-- **Métronome sur appui long du bouton de tempo** : clic synthétisé dans le
-  moteur natif (sinusoïde à décroissance exponentielle, aucun sample à charger),
-  **accentué sur le premier temps de chaque mesure**. Calé sur le transport
-  pendant la lecture (sample-accurate), **libre quand le transport est arrêté
-  ou en pause** pour régler le tempo sans lancer de pattern. La durée d'un
-  temps suit la signature (16/denominator étapes par temps, numerator temps
-  par mesure) et le BPM courant. Bouton BPM sur fond vert tant que le
-  métronome est actif, Toast de confirmation à chaque bascule.
-
-## Correctifs 0.5.3
-
-- **Inscriptions enfin visibles** (◀ ▶ ✕, S/M, COMP/SAT/REV) : cause racine
-  identifiée dans les styles Material3 — `m3_btn_padding_left/right = 24dp`
-  s'appliquaient en plus de nos styles, laissant une zone de texte négative sur
-  les boutons étroits (44dp pour les flèches, ~35dp pour S/M). Les styles
-  `TransportButton`/`SmallButton` fixent maintenant le padding (4dp horizontal,
-  0 vertical). Les boutons larges (Pattern X, signature, BPM, pads) étaient
-  épargnés, d'où des symptômes trompeurs lors des itérations précédentes.
-- **Symboles de transport restaurés** (▶ ❚❚ ■ ●, plus de rendu emoji) avec des
-  tailles par bouton harmonisées (20/11/14/26sp) ; **lecture sur fond jaune**.
-- **Changement de pattern sans coupure** : pendant la lecture, le nouveau
-  pattern est uploadé dans un buffer dédié du moteur natif et appliqué
-  sample-accurate à la fin de la boucle courante (`nativeCommitPendingPattern`
-  + bascule dans `onAudioReady`). Les éditions de notes pendant l'attente
-  visent le buffer en attente ; Stop annule la bascule.
-- **Solo sur fond jaune, Mute sur fond rouge** (discret au repos, franc engagé,
-  comme le bouton record).
-- **Paysage** : potentiomètre de pan réduit (52 → 40dp) pour donner de la
-  hauteur au slider de volume, barre d'onglets ramenée à 40dp, **barre d'état
-  masquée** (plein écran) ; retour à la normale en portrait.
-
-## Correctifs 0.5.2
-
-- **Rotation sans coupure** : `configChanges` au manifeste et rattachement des
-  vues dans `onConfigurationChanged` — le moteur audio, le kit et la lecture en
-  cours survivent au changement d'orientation (l'onglet courant aussi).
-- **Inscriptions visibles** sur les petits boutons (◀ ▶ ✕, S/M) : les insets et
-  largeurs minimales par défaut de MaterialButton écrasaient leur contenu ;
-  styles `TransportButton` / `SmallButton` avec `android:inset* = 0dp` et
-  `minWidth = 0dp`.
-- **Barres supérieures harmonisées** : hauteur fixe 40dp pour tous les boutons,
-  glyphes média ▶ ⏸ ⏹ ⏺ en présentation texte (tailles cohérentes).
-- **Enregistrement** : fond rouge discret désarmé, rouge franc armé ; arme/désarme
-  sans démarrer la lecture ; Stop désarme également.
-- **« Pattern X » sur une ligne** (singleLine + ellipsize) en portrait comme en
-  paysage.
-
-## Correctifs 0.5.1
-
-- **Rotation** : le kit courant est restauré via son chemin relatif complet
-  (les .h2drumkit imbriqués dans un sous-dossier ne rebasculent plus sur le kit
-  démo).
-- **Thème forcé sombre** et tint Material neutralisé sur les boutons de
-  transport : fini le fond violet du bouton d'enregistrement (neutre désarmé,
-  rouge armé) et les inscriptions invisibles.
-- Pictogrammes de transport agrandis (20sp), indications **L / R** autour des
-  potentiomètres de pan, effets COMP/SAT/REV déplacés sous le pan et au-dessus
-  de Solo/Mute, rayons de coins réduits hors barres supérieures (pads, strips).
-
-## Interface (depuis la 0.5.0)
-
-- **Orientation libre** : une barre unique en paysage, deux barres en portrait
-  (transport/signature/tempo, puis sélection des patterns). Boutons de transport
-  personnalisés à coins arrondis, enregistrement sur fond rouge.
-- **Effacer** : croix ✕ à côté du sélecteur de pattern (avec confirmation).
-- **Playhead synchronisé** image par image (Choreographer), sans rebind.
-- **Pinch-to-zoom horizontal** sur la grille (16 étapes visibles par défaut).
-- **Panneau vélocité** allégé (pas de bouton Supprimer, largeur réduite) ;
-  suppression par second clic sur la cellule.
-- **Onglets du bas façon tabs** : Pads / Pattern / Chanson / Mixeur.
-- **Pads carrés**.
-- **Mixeur console** : strips verticaux délimités (nom vertical, volume,
-  potentiomètre de pan, placeholders COMP/SAT/REV, solo S / mute M) ; premier
-  strip = piste maître avec bouton **S/M** (stéréo → mono, natif) ; solo natif.
-- **Persistance locale** (`patterns.txt`, format dédié sans lien avec le lot 4) :
-  patterns, tempo, pattern courant et dernier kit restaurés au lancement.
-
-## Interface (0.4.x, historique)
-
-- **Orientation verrouillée en paysage** (`sensorLandscape`), pensée pour des
-  écrans de 6" : barre de transport **sur une seule ligne** (lecture / pause /
-  stop / enregistrement, sélecteur de pattern ◀ Pattern n ▶, signature et BPM
-  réglables au clic), boutons compacts pour maximiser la hauteur de la grille.
-- **Barre du kit** (nom + imports dossier / fichier) visible **uniquement dans
-  l'onglet Pads**.
-- **Onglets du bas** : Pattern / Chanson (placeholder en attendant le lot 3) /
-  Mixeur / Pads.
-- **Grille du séquenceur** : clic sur une cellule = sélection + création de la
-  note si vide (avec aperçu sonore) + **panneau vertical de vélocité à droite**
-  (slider, suppression, croix de fermeture) ; **second clic sur la cellule
-  sélectionnée = suppression de la note**.
-
-## Limites connues du lot 1
-
-- Samples **WAV uniquement** (PCM 16/24/32 bits et float 32) ; le FLAC utilisé par
-  de nombreux kits Hydrogen n'est pas encore supporté.
-- Les réglages du mixer ne sont pas persistés entre deux lancements.
-- Limites du moteur : 32 instruments, 8 couches de vélocité par instrument, 24 voix.
-- ABIs compilées : `arm64-v8a` et `x86_64`.
-- Un kit de démonstration synthétisé (`tools/generate_demo_kit.py`) est embarqué ;
-  l'import de kits personnels se fait via « Importer un dossier » (dossier contenant
-  un `drumkit.xml` et ses samples) ou « Importer un fichier » (archive `.zip`,
-  `.h2drumkit` — le tar.gz d'export d'Hydrogen — ou tar simple, détectés d'après le
-  contenu du fichier). L'import par fichier est recommandé si le sélecteur de
-  fichiers de votre environnement renvoie des URI non standard, par ex. Waydroid.
+GPLv2 ou (à votre option) toute version ultérieure — comme Hydrogen. Voir [LICENSE](LICENSE).
+Bibliothèques tierces incluses : miniaudio, dr_wav, dr_flac (domaine public / MIT-0),
+stb_vorbis (domaine public / MIT), Oboe (Apache 2.0). Kits fournis : GPL (projet Hydrogen).
