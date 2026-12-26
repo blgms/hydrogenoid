@@ -1054,6 +1054,11 @@ static void testHeadersAnnouncingTooMuch(const std::string& flacPath) {
         auto flac = loadSampleFromMemory(bytes, "flac", &err);
         CHECK(flac != nullptr && flac->left16 == intact->left16, "flac: %d frames read, %d in the file", flac ? flac->frames : -1, intact->frames);
     }
+    // Ogg: one byte of a decoding table, damaged, asked for 2 GiB. Such a file may be refused.
+    std::vector<unsigned char> ogg = readBytes(H2_TEST_DATA "/la-440.ogg");
+    if (ogg.size() > 109) ogg[109] = 0x7D;
+    loadSampleFromMemory(ogg, "ogg", &err);
+
     const long taken = peakKib() - before;
     CHECK(taken < 200 * 1024, "%ld MiB taken for a few KiB of sound", taken / 1024);
 }

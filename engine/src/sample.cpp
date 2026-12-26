@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
 
 #include "../third_party/dr_flac.h"
@@ -170,9 +171,13 @@ std::shared_ptr<Sample> decodeFlac(const std::vector<unsigned char>& bytes, cons
 }
 
 std::shared_ptr<Sample> decodeVorbis(const std::vector<unsigned char>& bytes, const std::string& path) {
+    // The decoder takes its memory from this block only: a few damaged bytes made it ask for 2 GiB, and
+    // several seconds. Usual files need less than 1 MiB; untouched pages cost nothing.
+    constexpr int kWorkBytes = 32 << 20;
+    const std::unique_ptr<char[]> work(new char[kWorkBytes]);
+    const stb_vorbis_alloc memory{work.get(), kWorkBytes};
     int error = 0;
-    stb_vorbis* vorbis = stb_vorbis_open_memory(bytes.data(), static_cast<int>(bytes.size()), &error,
-                                                nullptr);
+    stb_vorbis* vorbis = stb_vorbis_open_memory(bytes.data(), static_cast<int>(bytes.size()), &error, &memory);
     if (vorbis == nullptr) return nullptr;
     const stb_vorbis_info info = stb_vorbis_get_info(vorbis);
     const int channels = info.channels;
