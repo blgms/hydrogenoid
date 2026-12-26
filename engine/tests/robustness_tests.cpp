@@ -163,18 +163,12 @@ static void fuzzDecoders(const std::string& flacPath, int iterations) {
     inputs.push_back({"wav24", makeWav(24, 3000)});
     auto flac = readFile(flacPath);
     if (!flac.empty()) inputs.push_back({"flac", flac});
-    // A minimal Ogg page header: the Vorbis decoder must reject the rest cleanly.
-    std::vector<unsigned char> ogg = {'O', 'g', 'g', 'S', 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
-                                      0, 0, 0, 0, 0, 0, 0, 0, 1, 30, 1, 'v', 'o', 'r', 'b', 'i', 's'};
-    ogg.resize(ogg.size() + 24, 0);
-    inputs.push_back({"ogg", ogg});
+    inputs.push_back({"ogg", readFile(H2_TEST_DATA "/la-440.ogg")});
 
     for (const auto& in : inputs) {
         SampleLoadError err = SampleLoadError::None;
         auto clean = loadSampleFromMemory(in.bytes, in.name, &err);
-        if (std::strcmp(in.name, "ogg") != 0) {
-            CHECK(clean != nullptr && clean->frames > 0, "%s decodes before fuzzing", in.name);
-        }
+        CHECK(clean != nullptr && clean->frames > 0, "%s decodes before fuzzing", in.name);
         Rng r(0x5EED0000u + static_cast<uint64_t>(in.bytes.size()));
         int decoded = 0;
         for (int it = 0; it < iterations; ++it) {

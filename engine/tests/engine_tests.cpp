@@ -1058,6 +1058,31 @@ static void testHeadersAnnouncingTooMuch(const std::string& flacPath) {
     CHECK(taken < 200 * 1024, "%ld MiB taken for a few KiB of sound", taken / 1024);
 }
 
+// A quarter of a second of A (440 Hz), made with FFmpeg: tests/data/la-440.ogg.
+static void testVorbis() {
+    SampleLoadError err;
+    auto s = loadSampleFile(H2_TEST_DATA "/la-440.ogg", &err);
+    CHECK(s != nullptr && s->sampleRate == 22050 && std::abs(s->frames - 5512) <= 64, "ogg decode: %d frames, error %d",
+          s ? s->frames : -1, static_cast<int>(err));
+    if (s == nullptr) return;
+    const auto x = s->channel(0);
+    int crossings = 0;
+    double energy = 0.0;
+    for (size_t i = 1; i < x.size(); ++i) {
+        if ((x[i - 1] < 0.0f) != (x[i] < 0.0f)) ++crossings;
+        energy += static_cast<double>(x[i]) * x[i];
+    }
+    const double rms = std::sqrt(energy / static_cast<double>(x.size()));
+    CHECK(std::abs(crossings - 220) <= 4, "ogg: %d zero crossings, 220 expected", crossings);
+    CHECK(std::fabs(rms - 0.0884) < 0.01, "ogg: level %.4f, 0.0884 expected", rms);
+
+    // Sample rate of the identification header, damaged: such a file is refused (it crashed the audio thread).
+    std::vector<unsigned char> bytes = readBytes(H2_TEST_DATA "/la-440.ogg");
+    for (int k = 0; k < 4 && bytes.size() > 43; ++k) bytes[40 + k] = 0xFF;
+    auto damaged = loadSampleFromMemory(bytes, "ogg", &err);
+    CHECK(damaged == nullptr && err == SampleLoadError::DecodeFailed, "ogg: rate %d accepted", damaged ? damaged->sampleRate : 0);
+}
+
 static void testFlac(const std::string& path) {
     SampleLoadError err;
     auto s = loadSampleFile(path, &err);
@@ -1088,6 +1113,7 @@ int main(int argc, char** argv) {
     testMidiSongPosition();
     testMidiNoteTriggers();
     testAiff();
+    testVorbis();
     testHeadersAnnouncingTooMuch(argc > 2 ? argv[2] : "");
     if (argc > 2) testFlac(argv[2]);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

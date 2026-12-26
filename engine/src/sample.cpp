@@ -49,10 +49,14 @@ bool readWholeFile(const std::string& path, std::vector<unsigned char>& out) {
     return read == out.size();
 }
 
+// A damaged Ogg file may announce a rate beyond the range of an int: read as negative, it played the
+// sample backwards from its start, out of its memory.
+bool validRate(unsigned rate) { return rate > 0 && rate <= 0x7FFFFFFFu; }
+
 // Splits interleaved frames into left/right planes (first two channels only).
 std::shared_ptr<Sample> fromInterleaved(const float* data, uint64_t frames, unsigned channels,
                                         unsigned rate, const std::string& path) {
-    if (data == nullptr || frames == 0 || channels == 0 || rate == 0) return nullptr;
+    if (data == nullptr || frames == 0 || channels == 0 || !validRate(rate)) return nullptr;
     auto sample = std::make_shared<Sample>();
     sample->frames = static_cast<int>(frames);
     sample->sampleRate = static_cast<int>(rate);
@@ -75,7 +79,7 @@ std::shared_ptr<Sample> fromInterleaved(const float* data, uint64_t frames, unsi
 // Splits interleaved 16-bit frames into left/right planes, kept as 16-bit.
 std::shared_ptr<Sample> fromInterleaved16(const int16_t* data, uint64_t frames, unsigned channels,
                                           unsigned rate, const std::string& path) {
-    if (data == nullptr || frames == 0 || channels == 0 || rate == 0) return nullptr;
+    if (data == nullptr || frames == 0 || channels == 0 || !validRate(rate)) return nullptr;
     auto sample = std::make_shared<Sample>();
     sample->frames = static_cast<int>(frames);
     sample->sampleRate = static_cast<int>(rate);
