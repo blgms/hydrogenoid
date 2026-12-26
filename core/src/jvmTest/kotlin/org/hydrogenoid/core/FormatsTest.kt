@@ -4,7 +4,11 @@ import org.hydrogenoid.core.app.SongEdits
 import org.hydrogenoid.core.format.DrumkitFormat
 import org.hydrogenoid.core.format.H2PatternFormat
 import org.hydrogenoid.core.format.H2SongFormat
+import org.hydrogenoid.core.format.MidiEvent
+import org.hydrogenoid.core.format.MidiFileData
 import org.hydrogenoid.core.format.MidiFileReader
+import org.hydrogenoid.core.format.MidiTrack
+import org.hydrogenoid.core.format.MidiFileWriter
 import org.hydrogenoid.core.format.MidiSongConverter
 import org.hydrogenoid.core.format.NoteKey
 import org.hydrogenoid.core.format.panToLR
@@ -216,6 +220,23 @@ class FormatsTest {
         }
         // Les mesures identiques partagent un pattern.
         assertTrue(imported.song.patterns.size <= song.sequence.size)
+    }
+
+    @Test
+    fun barsWithoutNotesKeepTheirLengthInAnImportedMidiFile() {
+        val base = Song(instruments = listOf(Instrument(id = 0, name = "Kick", midiOutNote = 36)))
+        // Une note au début des mesures 1, 4 et 5 ; les mesures 2 et 3 sont vides. 96 ticks par noire.
+        for ((numerator, power) in listOf(4 to 2, 3 to 2, 5 to 2, 7 to 3, 6 to 3)) {
+            val bar = 96L * 4 * numerator / (1 shl power)
+            val starts = listOf(0L, 3 * bar, 4 * bar)
+            val events = listOf(MidiEvent(0, 0xFF, metaType = 0x58, data = byteArrayOf(numerator.toByte(), power.toByte(), 24, 8))) +
+                starts.flatMap { listOf(MidiEvent(it, 0x99, 36, 100), MidiEvent(it + 10, 0x89, 36, 64)) }
+            val song = MidiSongConverter.import(MidiFileWriter.write(MidiFileData(0, 96, listOf(MidiTrack(events)))), base).song
+            val again = MidiFileReader.read(MidiSongConverter.export(song, multiTrack = false))
+            val played = again.tracks.flatMap { it.events }.filter { it.isNoteOn }.map { it.tick * 96 / again.division }
+            assertEquals(starts, played, "$numerator/${1 shl power}")
+            assertEquals(5, song.sequence.size)
+        }
     }
 
     @Test

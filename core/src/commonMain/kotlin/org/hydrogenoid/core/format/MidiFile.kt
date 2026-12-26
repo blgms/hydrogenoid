@@ -408,7 +408,9 @@ object MidiSongConverter {
             val notes = (notesByBar[bar] ?: emptyList<Note>())
                 .distinctBy { it.position to it.instrumentId }
                 .sortedWith(compareBy({ it.position }, { it.instrumentId }))
-            if (notes.isEmpty()) {
+            // Une colonne vide dure une mesure à 4/4 : dans une autre signature, la mesure sans note
+            // a besoin d'un pattern (vide) à sa longueur, sinon toute la suite est décalée.
+            if (notes.isEmpty() && barLength == TICKS_PER_BAR) {
                 sequence += emptyList<Int>()
                 continue
             }
