@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #include "../third_party/dr_flac.h"
 #include "../third_party/dr_wav.h"
@@ -93,6 +94,27 @@ std::shared_ptr<Sample> fromInterleaved16(const int16_t* data, uint64_t frames, 
     return sample;
 }
 
+// Reads the interleaved frames of a file whose header announces [frames] of them. A damaged header may
+// announce hours of sound in a few bytes: memory follows what is really decoded. Reserved from the
+// announcement alone, it took several GiB at once, and the app was killed.
+template <typename T, typename Read>
+std::vector<T> readFrames(uint64_t frames, unsigned channels, size_t fileBytes, Read read) {
+    constexpr uint64_t kChunk = 16384;
+    std::vector<T> data;
+    // Enough at once for any usual file (FLAC halves the size); beyond, the vector grows by itself.
+    data.reserve(static_cast<size_t>(std::min<uint64_t>(frames * channels, static_cast<uint64_t>(fileBytes) * 4)));
+    uint64_t done = 0;
+    while (done < frames) {
+        const uint64_t want = std::min(kChunk, frames - done);
+        data.resize(static_cast<size_t>((done + want) * channels));
+        const uint64_t got = read(want, data.data() + done * channels);
+        done += got;
+        if (got < want) break;
+    }
+    data.resize(static_cast<size_t>(done * channels));
+    return data;
+}
+
 std::shared_ptr<Sample> decodeWav(const std::vector<unsigned char>& bytes, const std::string& path) {
     drwav wav;
     if (!drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) return nullptr;
@@ -102,13 +124,15 @@ std::shared_ptr<Sample> decodeWav(const std::vector<unsigned char>& bytes, const
     std::shared_ptr<Sample> sample;
     if (channels > 0 && frames > 0 && frames < (1ull << 31) / channels) {
         if (wav.translatedFormatTag == DR_WAVE_FORMAT_PCM && wav.bitsPerSample == 16) {
-            std::vector<int16_t> data(static_cast<size_t>(frames) * channels);
-            const drwav_uint64 got = drwav_read_pcm_frames_s16(&wav, frames, data.data());
-            sample = fromInterleaved16(data.data(), got, channels, rate, path);
+            const auto data = readFrames<int16_t>(frames, channels, bytes.size(), [&](uint64_t n, int16_t* out) {
+                return drwav_read_pcm_frames_s16(&wav, n, out);
+            });
+            sample = fromInterleaved16(data.data(), data.size() / channels, channels, rate, path);
         } else {
-            std::vector<float> data(static_cast<size_t>(frames) * channels);
-            const drwav_uint64 got = drwav_read_pcm_frames_f32(&wav, frames, data.data());
-            sample = fromInterleaved(data.data(), got, channels, rate, path);
+            const auto data = readFrames<float>(frames, channels, bytes.size(), [&](uint64_t n, float* out) {
+                return drwav_read_pcm_frames_f32(&wav, n, out);
+            });
+            sample = fromInterleaved(data.data(), data.size() / channels, channels, rate, path);
         }
     }
     drwav_uninit(&wav);
@@ -126,13 +150,15 @@ std::shared_ptr<Sample> decodeFlac(const std::vector<unsigned char>& bytes, cons
         // Up to 16 bits, dr_flac's float output is the integer scaled by a power
         // of two: keeping 16-bit integers gives exactly the same values.
         if (flac->bitsPerSample <= 16) {
-            std::vector<int16_t> data(static_cast<size_t>(frames) * channels);
-            const drflac_uint64 got = drflac_read_pcm_frames_s16(flac, frames, data.data());
-            sample = fromInterleaved16(data.data(), got, channels, rate, path);
+            const auto data = readFrames<int16_t>(frames, channels, bytes.size(), [&](uint64_t n, int16_t* out) {
+                return drflac_read_pcm_frames_s16(flac, n, out);
+            });
+            sample = fromInterleaved16(data.data(), data.size() / channels, channels, rate, path);
         } else {
-            std::vector<float> data(static_cast<size_t>(frames) * channels);
-            const drflac_uint64 got = drflac_read_pcm_frames_f32(flac, frames, data.data());
-            sample = fromInterleaved(data.data(), got, channels, rate, path);
+            const auto data = readFrames<float>(frames, channels, bytes.size(), [&](uint64_t n, float* out) {
+                return drflac_read_pcm_frames_f32(flac, n, out);
+            });
+            sample = fromInterleaved(data.data(), data.size() / channels, channels, rate, path);
         }
     }
     drflac_close(flac);
@@ -196,17 +222,23 @@ std::shared_ptr<Sample> loadSampleFromMemory(const std::vector<unsigned char>& b
 
     std::shared_ptr<Sample> sample;
     const char* magic = reinterpret_cast<const char*>(bytes.data());
-    if (std::memcmp(magic, "fLaC", 4) == 0) {
-        sample = decodeFlac(bytes, path);
-    } else if (std::memcmp(magic, "OggS", 4) == 0) {
-        sample = decodeVorbis(bytes, path);
-    } else if (std::memcmp(magic, "RIFF", 4) == 0 || std::memcmp(magic, "RIFX", 4) == 0 ||
-               std::memcmp(magic, "RF64", 4) == 0 || std::memcmp(magic, "FORM", 4) == 0 ||
-               std::memcmp(magic, "riff", 4) == 0) {
-        sample = decodeWav(bytes, path);
-    } else {
-        setError(SampleLoadError::UnsupportedFormat);
-        return nullptr;
+    // A sound too big for the memory left is refused like an unreadable one: an exception would
+    // go through JNI and stop the app.
+    try {
+        if (std::memcmp(magic, "fLaC", 4) == 0) {
+            sample = decodeFlac(bytes, path);
+        } else if (std::memcmp(magic, "OggS", 4) == 0) {
+            sample = decodeVorbis(bytes, path);
+        } else if (std::memcmp(magic, "RIFF", 4) == 0 || std::memcmp(magic, "RIFX", 4) == 0 ||
+                   std::memcmp(magic, "RF64", 4) == 0 || std::memcmp(magic, "FORM", 4) == 0 ||
+                   std::memcmp(magic, "riff", 4) == 0) {
+            sample = decodeWav(bytes, path);
+        } else {
+            setError(SampleLoadError::UnsupportedFormat);
+            return nullptr;
+        }
+    } catch (const std::bad_alloc&) {
+        sample = nullptr;
     }
 
     if (sample == nullptr) {

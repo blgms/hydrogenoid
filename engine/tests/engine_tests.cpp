@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include <sys/resource.h>
+
 #include "engine.h"
 #include "log.h"
 #include "sample.h"
@@ -980,6 +982,82 @@ static void testMidiNoteTriggers() {
     CHECK(std::fabs(y[0]) < 1e-6f, "channel filter ignores channel 10");
 }
 
+static void bigEndian(std::vector<unsigned char>& out, uint64_t value, int bytes) {
+    for (int k = bytes - 1; k >= 0; --k) out.push_back(static_cast<unsigned char>((value >> (8 * k)) & 0xFF));
+}
+
+// 16-bit mono AIFF at 44.1 kHz whose header announces [announced] frames, whatever [pcm] holds.
+static std::vector<unsigned char> makeAiff(const std::vector<int16_t>& pcm, uint32_t announced) {
+    std::vector<unsigned char> b;
+    auto text = [&](const char* s) { while (*s) b.push_back(static_cast<unsigned char>(*s++)); };
+    text("FORM");
+    bigEndian(b, 4 + 26 + 16 + static_cast<uint64_t>(announced) * 2, 4);
+    text("AIFFCOMM");
+    bigEndian(b, 18, 4);
+    bigEndian(b, 1, 2);
+    bigEndian(b, announced, 4);
+    bigEndian(b, 16, 2);
+    bigEndian(b, 0x400EAC44, 4);   // 44100 as an 80-bit float
+    bigEndian(b, 0, 6);
+    text("SSND");
+    bigEndian(b, 8 + static_cast<uint64_t>(announced) * 2, 4);
+    bigEndian(b, 0, 8);
+    for (const int16_t v : pcm) bigEndian(b, static_cast<uint16_t>(v), 2);
+    return b;
+}
+
+static std::vector<unsigned char> readBytes(const std::string& path) {
+    std::vector<unsigned char> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+        for (int c = std::fgetc(f); c != EOF; c = std::fgetc(f)) bytes.push_back(static_cast<unsigned char>(c));
+        std::fclose(f);
+    }
+    return bytes;
+}
+
+static std::vector<int16_t> ramp(int frames) {
+    std::vector<int16_t> pcm;
+    for (int i = 0; i < frames; ++i) pcm.push_back(static_cast<int16_t>((i * 37) % 60000 - 30000));
+    return pcm;
+}
+
+static void testAiff() {
+    const auto pcm = ramp(50000);   // more than one reading chunk
+    SampleLoadError err;
+    auto s = loadSampleFromMemory(makeAiff(pcm, 50000), "aiff", &err);
+    CHECK(s != nullptr && err == SampleLoadError::None && s->sampleRate == 44100, "aiff decode, error %d", static_cast<int>(err));
+    CHECK(s != nullptr && s->left16 == pcm, "aiff: the frames of the file, in order");
+}
+
+// Headers announcing two billion frames: the sound that is there is read, without the memory of the rest.
+static void testHeadersAnnouncingTooMuch(const std::string& flacPath) {
+    auto peakKib = [] {
+        rusage usage{};
+        getrusage(RUSAGE_SELF, &usage);
+        return static_cast<long>(usage.ru_maxrss);
+    };
+    const long before = peakKib();
+    SampleLoadError err;
+    const auto pcm = ramp(4000);
+    auto aiff = loadSampleFromMemory(makeAiff(pcm, 0x3FFFFF00u), "aiff", &err);
+    CHECK(aiff != nullptr && aiff->left16 == pcm, "aiff: %d frames read", aiff ? aiff->frames : -1);
+
+    if (!flacPath.empty()) {
+        std::vector<unsigned char> bytes = readBytes(flacPath);
+        auto intact = loadSampleFromMemory(bytes, "flac", &err);
+        CHECK(intact != nullptr, "flac decode %s", flacPath.c_str());
+        if (intact == nullptr) return;
+        // Total frame count: the last 36 bits of the first half of STREAMINFO.
+        const uint64_t announced = (1ull << 31) / (((bytes[20] >> 1) & 7) + 1u) - 1;
+        bytes[21] = static_cast<unsigned char>((bytes[21] & 0xF0) | ((announced >> 32) & 0xF));
+        for (int k = 0; k < 4; ++k) bytes[22 + k] = static_cast<unsigned char>((announced >> (8 * (3 - k))) & 0xFF);
+        auto flac = loadSampleFromMemory(bytes, "flac", &err);
+        CHECK(flac != nullptr && flac->left16 == intact->left16, "flac: %d frames read, %d in the file", flac ? flac->frames : -1, intact->frames);
+    }
+    const long taken = peakKib() - before;
+    CHECK(taken < 200 * 1024, "%ld MiB taken for a few KiB of sound", taken / 1024);
+}
+
 static void testFlac(const std::string& path) {
     SampleLoadError err;
     auto s = loadSampleFile(path, &err);
@@ -1009,6 +1087,8 @@ int main(int argc, char** argv) {
     testMidiClockSync();
     testMidiSongPosition();
     testMidiNoteTriggers();
+    testAiff();
+    testHeadersAnnouncingTooMuch(argc > 2 ? argv[2] : "");
     if (argc > 2) testFlac(argv[2]);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
