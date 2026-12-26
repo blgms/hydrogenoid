@@ -178,7 +178,6 @@ class AppController(
     // ---- MIDI (lu par le fil MIDI : références immuables, champs volatils)
     @Volatile private var midiRouting: MidiRouting = MidiRouting.EMPTY
     @Volatile private var padLearnActive = false
-    @Volatile private var midiLearnActive = false
     private val monitor = MidiMonitor()
     private val _midiMonitor = MutableStateFlow(MidiMonitorState())
     /** Moniteur MIDI (messages reçus, horloge), rafraîchi quatre fois par seconde. */
@@ -1050,10 +1049,7 @@ class AppController(
     /** Même règle que Hydrogen : instrument dont la note MIDI est [note], sinon note - 36. */
     fun instrumentForNote(note: Int): Int = MidiRouting.hydrogenInstrument(song.instruments, note)
 
-    fun setMidiLearn(on: Boolean) {
-        midiLearnActive = on
-        _state.update { it.copy(midiLearn = on) }
-    }
+    fun setMidiLearn(on: Boolean) = _state.update { it.copy(midiLearn = on) }
 
     /** Action d'un pad du contrôleur ou de l'écran (pilotage de l'appli depuis la DR-101). */
     fun runPadAction(action: PadAction, pad: Int = -1) {
